@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics;
 using HAModHelper.GamePlugin.Items.Systems;
+using HAModHelper.GamePlugin.Networking.Systems;
 using HAModHelper.GamePlugin.Perks.Systems;
 using HAModHelper.GamePlugin.Core.Debug;
 using System.Net;
@@ -11,8 +12,27 @@ using System.Reflection;
 using System.Security.Cryptography;
 using HAModHelper.GamePlugin.Debug;
 using static FriendServerInterface;
+using Il2CppSystem.IO;
 
 namespace HAModHelper.GamePlugin.Core;
+
+public class ModData
+{
+    public string ModID { get; }
+    public string ModName { get; }
+
+    public string ModHash { get; }
+
+    public PluginInfo Plugin { internal set; get; }
+
+    public ModData(string modId, string modName, string modHash, PluginInfo plugin)
+    {
+        ModID = modId;
+        ModName = modName;
+        ModHash = modHash;
+        Plugin = plugin;
+    }
+}
 
 [BepInAutoPlugin]
 public partial class HAMHMod : BasePlugin
@@ -22,16 +42,69 @@ public partial class HAMHMod : BasePlugin
     internal static ManualLogSource Logger { private set; get; } = null!;
     internal static readonly string AssemblyHash = ComputeHash();
 
+    /// <summary>
+    /// Build channel, reported to servers inside MOD_HELLO's helper_version.
+    /// Debug builds advertise "debug" so a Normal (non-anarchy) HAMP server can
+    /// refuse them; Release builds advertise "release". Resolved from the DEBUG
+    /// compile constant, so it cannot be flipped at runtime or via config.
+    /// </summary>
+    internal const string BuildType =
+#if DEBUG
+        "debug";
+#else
+        "release";
+#endif
+
+    internal static string HelperVersion => $"{BuildType}:{Version}@{AssemblyHash}";
+
+    public static List<ModData>? LoadedMods { internal set; get; }
+
+    static HAMHMod()
+    {
+        AssemblyManager.SetOurResolveHandlerAtFront();
+    }
+
     static string ComputeHash()
     {
         var path = Assembly.GetExecutingAssembly().Location;
         using var sha = SHA256.Create();
-        var hash = sha.ComputeHash(File.ReadAllBytes(path));
+        var hash = sha.ComputeHash(System.IO.File.ReadAllBytes(path));
         return BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
     }
-    static HAMHMod()
+
+    public List<ModData> BuildModList()
     {
-        AssemblyManager.SetOurResolveHandlerAtFront();
+        var mods = new List<ModData>();
+        foreach (var (guid, info) in IL2CPPChainloader.Instance.Plugins)
+        {
+            if (guid == HAMHMod.Id) continue;
+            mods.Add(
+                new ModData(
+                    $"{guid}@{HashAssembly(info.Location)}",
+                    guid,
+                    HashAssembly(info.Location),
+                    info
+                )
+            ); // I hate formatting so fucking much
+        }
+        return mods;
+    }
+
+    private string HashAssembly(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return "unknown";
+        string hash;
+        try
+        {
+            using var sha = SHA256.Create();
+            hash = Convert.ToHexString(sha.ComputeHash(System.IO.File.ReadAllBytes(path))).ToLowerInvariant();
+        }
+        catch (Exception e)
+        {
+            HAMHMod.Logger.LogWarning($"[HAMH-NET] Couldn't hash {path}: {e.Message}");
+            hash = "unknown";
+        }
+        return hash;
     }
 
     public override void Load()
@@ -46,17 +119,40 @@ public partial class HAMHMod : BasePlugin
 
         Log.LogInfo($"[HAMH] Starting initialization with mod version {Version}, hash {AssemblyHash}");
 
-        Log.LogInfo("[HAMH] Checking mods...");
+#if DEBUG
+        Log.LogWarning($"[HAMH] You are using a Debug build of this plugin! Certain features may be inconsistent with the Release version.");
+#endif
 
-        List<string> blacklistedModHashes = new()
+        Log.LogInfo("[HAMH] Preparing mods...");
+
+        LoadedMods = BuildModList();
+
+        var initModCount = 0;
+
+        foreach (var mod in LoadedMods)
         {
+            var instance = mod.Plugin.Instance;
+            if (instance != null)
+            {
+                var method = AccessTools.Method(instance.GetType(), "InitMod");
+                if (method != null)
+                    try
+                    {
+                        method.Invoke(instance, null);
+                        initModCount++;
+                    }
+                    catch (Exception err)
+                    {
+                        Logger.LogWarning($"[HAMH] Failed to execute ${mod.ModName}'s InitMod! The following exception was thrown:");
+                        Logger.LogWarning(err.Message);
+                    }
 
-        };
+                else
+                    Logger.LogWarning($"[HAMH] {mod.ModName} has no InitMod method.");
+            }
+        }
 
-        List<string> blacklistedModNames = new()
-        {
-
-        };
+        Log.LogInfo($"[HAMH] {LoadedMods.Count} mods are loaded.");
 
         Log.LogInfo("[HAMH] Initializing subsystems...");
         try
@@ -81,6 +177,11 @@ public partial class HAMHMod : BasePlugin
             CraftingInjectionManager.Instance.Initialize();
             stopwatch4.Stop();
             Log.LogInfo($"[HAMH] Initialized CraftingInjectionManager in {stopwatch4.ElapsedMilliseconds}ms.");
+
+            var stopwatch5 = Stopwatch.StartNew();
+            NetworkManager.Instance.Initialize();
+            stopwatch5.Stop();
+            Log.LogInfo($"[HAMH] Initialized NetworkManager in {stopwatch5.ElapsedMilliseconds}ms.");
 
             //var stopwatch3 = Stopwatch.StartNew();
             //UniverseLibConfig uvlconfig = new UniverseLibConfig
