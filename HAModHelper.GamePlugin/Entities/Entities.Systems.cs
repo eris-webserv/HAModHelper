@@ -57,7 +57,7 @@ public sealed class Entity
 /// </summary>
 public sealed class EntityManager
 {
-    public static EntityManager Instance { get; } = new EntityManager();
+    public static EntityManager Instance { get; } = new();
     private EntityManager() { }
 
     public void Initialize() { }
