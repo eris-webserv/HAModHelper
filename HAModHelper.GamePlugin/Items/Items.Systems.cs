@@ -148,7 +148,14 @@ public sealed class ItemManager
             return DebugResourceControlSource;
         }
 
-        // runtime path: try to locate the game object
+        return ResolveGameResourceControl();
+    }
+
+    // Isolated so the game-type references (ResourceControl / Assembly-CSharp)
+    // live in a method that is only JIT-compiled when actually invoked at
+    // runtime — never on the DebugNoLoad/fake-source paths the unit tests take.
+    private static IResourceControl? ResolveGameResourceControl()
+    {
         try
         {
             var rc = UnityEngine.Object.FindObjectOfType<ResourceControl>();
@@ -239,7 +246,7 @@ public sealed class ItemManager
         var rcProxy = GetResourceControl();
         if (rcProxy == null)
         {
-            try { HAMHMod.Logger.LogInfo($"[HAMH] ResourceControl not ready, queuing item {id}"); } catch { }
+            try { HAMHLog.Info($"[HAMH] ResourceControl not ready, queuing item {id}"); } catch { }
             _queuedItems[id] = item;
             return;
         }
@@ -265,7 +272,7 @@ public sealed class ItemManager
             processedItem = true;
             try
             {
-                HAMHMod.Logger.LogInfo($"[HAMH] Processing queued item {kvp.Key}");
+                HAMHLog.Info($"[HAMH] Processing queued item {kvp.Key}");
             }
             catch { }
             ;
@@ -276,7 +283,7 @@ public sealed class ItemManager
         if (processedItem)
             try
             {
-                HAMHMod.Logger.LogInfo($"[HAMH] Processed queued items in {watch.ElapsedMilliseconds}ms.");
+                HAMHLog.Info($"[HAMH] Processed queued items in {watch.ElapsedMilliseconds}ms.");
             }
             catch { }
         ;

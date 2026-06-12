@@ -25,6 +25,27 @@ internal static class GameServerOnReceivePatch
         byte opcode = data[pos];
         __state = opcode;
 
+        // JOIN_CONFIRMED (0x02) marks the end of the login flow and is the
+        // earliest valid MOD_HELLO moment (recurs on every reconnect). We send
+        // from the *prefix*, before the vanilla handler fires
+        // SendInitialPlayerData — combined with SUPER_HIGH priority in
+        // SendModHello, MOD_HELLO reaches the server ahead of INITIAL_PLAYER_DATA
+        // so a Normal server rejects a debug build before streaming any world
+        // data (the client never leaves the connecting screen). Falls through to
+        // let the vanilla handler process 0x02 normally.
+        if (opcode == NetworkManager.OpJoinConfirmed)
+        {
+            try
+            {
+                NetworkManager.Instance.OnJoinedServer();
+            }
+            catch (Exception e)
+            {
+                HAMHMod.Logger.LogError($"[HAMH-NET] MOD_HELLO send failed: {e}");
+            }
+            return true;
+        }
+
         if (opcode != NetworkManager.OpModHello && opcode != NetworkManager.OpModChannel)
             return true;
 
@@ -38,23 +59,6 @@ internal static class GameServerOnReceivePatch
             HAMHMod.Logger.LogError($"[HAMH-NET] Failed to handle custom packet 0x{opcode:X2}: {e}");
         }
         return false;
-    }
-
-    // JOIN_CONFIRMED marks the end of the login flow — the server knows our
-    // username from here on, so this is the earliest valid MOD_HELLO moment
-    // (and it recurs on every reconnect, which re-sends the hello as the
-    // protocol requires).
-    static void Postfix(byte __state)
-    {
-        if (__state != NetworkManager.OpJoinConfirmed) return;
-        try
-        {
-            NetworkManager.Instance.OnJoinedServer();
-        }
-        catch (Exception e)
-        {
-            HAMHMod.Logger.LogError($"[HAMH-NET] MOD_HELLO send failed: {e}");
-        }
     }
 }
 

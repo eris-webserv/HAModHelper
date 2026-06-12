@@ -69,7 +69,7 @@ public static class PerkConverter
 
 public sealed class PerkManager
 {
-    public static PerkManager Instance => new PerkManager();
+    public static PerkManager Instance { get; } = new PerkManager();
 
     private Dictionary<string, Perk> _perks = new();
     private Dictionary<string, Perk> _queuedPerks = new();
@@ -89,7 +89,14 @@ public sealed class PerkManager
             return DebugPerkControlSource;
         }
 
-        // runtime path: try to locate the game object
+        return ResolveGamePerkControl();
+    }
+
+    // Isolated so the game-type references (PerkControl / Assembly-CSharp) are
+    // only JIT-compiled when actually invoked at runtime — never on the
+    // DebugNoLoad/fake-source paths unit tests take. See ItemManager.
+    private static IPerkControl? ResolveGamePerkControl()
+    {
         try
         {
             var pc = UnityEngine.Object.FindObjectOfType<PerkControl>();
@@ -186,7 +193,7 @@ public sealed class PerkManager
         var pcProxy = GetPerkControl();
         if (pcProxy == null)
         {
-            try { HAMHMod.Logger.LogInfo($"[HAMH] PerkControl not ready, queuing perk {id}"); } catch { }
+            try { HAMHLog.Info($"[HAMH] PerkControl not ready, queuing perk {id}"); } catch { }
             _queuedPerks[id] = perk;
             return;
         }
@@ -214,7 +221,7 @@ public sealed class PerkManager
             processedPerk = true;
             try
             {
-                HAMHMod.Logger.LogInfo($"[HAMH] Processing queued perk {kvp.Key}");
+                HAMHLog.Info($"[HAMH] Processing queued perk {kvp.Key}");
             }
             catch { }
             TryInjectIntoGameCache(kvp.Key, kvp.Value);
@@ -224,7 +231,7 @@ public sealed class PerkManager
         if (processedPerk)
             try
             {
-                HAMHMod.Logger.LogInfo($"[HAMH] Processed queued perks in {watch.ElapsedMilliseconds}ms.");
+                HAMHLog.Info($"[HAMH] Processed queued perks in {watch.ElapsedMilliseconds}ms.");
             }
             catch { }
     }

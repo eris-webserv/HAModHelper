@@ -9,6 +9,19 @@
     <Description>The mod manager and game management library for Hybrid Animals.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <!-- UniverseLib is bundled INSIDE this plugin: embedded as a manifest
+         resource and loaded at runtime by AssemblyManager's resolve handler, so
+         users don't have to install a second dll. Compile-time Reference is
+         Private=False (not copied to output — it ships embedded instead). -->
+    <None Remove="Resources/UniverseLib.BIE.IL2CPP.Interop.dll" />
+    <EmbeddedResource Include="Resources/UniverseLib.BIE.IL2CPP.Interop.dll">
+      <LogicalName>HAModHelper.GamePlugin.Resources.UniverseLib.BIE.IL2CPP.Interop.dll</LogicalName>
+    </EmbeddedResource>
+    <Reference Include="UniverseLib">
+      <HintPath>./Resources/UniverseLib.BIE.IL2CPP.Interop.dll</HintPath>
+      <SpecificVersion>False</SpecificVersion>
+      <Private>False</Private>
+    </Reference>
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.735" Private="false"

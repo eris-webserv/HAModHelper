@@ -107,7 +107,12 @@ public sealed class NetworkManager
         pkt.PutString(HAMHMod.HelperVersion);
         pkt.PutShort((short)mods!.Count);
         foreach (var mod in mods) pkt.PutString(mod.ModID);
-        conn.Send(pkt, Connection.priority.DEFAULT);
+        // SUPER_HIGH so MOD_HELLO drains ahead of INITIAL_PLAYER_DATA: a Normal
+        // server can then reject a debug build before it streams any world
+        // data, so the client never leaves the connecting screen. Combined with
+        // sending from the CONNECTION_ACK *prefix* (queued before vanilla
+        // SendInitialPlayerData) — see GameServerOnReceivePatch.
+        conn.Send(pkt, Connection.priority.SUPER_HIGH);
 
         HAMHMod.Logger.LogInfo($"[HAMH-NET] Sent MOD_HELLO ({mods.Count} mod(s))");
     }
@@ -202,7 +207,7 @@ public sealed class NetworkManager
         const string marker = "<color=#cccccc> | Server: </color>";
         var current = label.text ?? "";
         if (current.Contains(marker)) return;
-        label.text = $"{current}{marker}v{FriendServerIdent}";
+        label.text = $"{current}{marker}{FriendServerIdent}";
     }
 
     // ── Inbound ───────────────────────────────────────────────────────────

@@ -28,7 +28,7 @@ internal static class PublicServerLayoutHook
 {
     private static void TryApply()
     {
-        if (!NetworkManager.Instance.IsHAMPServer)
+        if (NetworkManager.Instance.IsHAMPServer != true)
             return;
         try
         {

@@ -2,6 +2,7 @@
 using HAModHelper.GamePlugin.Items.Systems;
 using HAModHelper.GamePlugin.Networking.Systems;
 using HAModHelper.GamePlugin.Perks.Systems;
+using HAModHelper.GamePlugin.Entities.Systems;
 using HAModHelper.GamePlugin.Core.Debug;
 using System.Net;
 using BepInEx.Unity.IL2CPP;
@@ -13,6 +14,8 @@ using System.Security.Cryptography;
 using HAModHelper.GamePlugin.Debug;
 using static FriendServerInterface;
 using Il2CppSystem.IO;
+using UniverseLib;
+using UniverseLib.Config;
 
 namespace HAModHelper.GamePlugin.Core;
 
@@ -101,7 +104,7 @@ public partial class HAMHMod : BasePlugin
         }
         catch (Exception e)
         {
-            HAMHMod.Logger.LogWarning($"[HAMH-NET] Couldn't hash {path}: {e.Message}");
+            HAMHMod.Logger.LogWarning($"[HAMH] Couldn't hash {path}: {e.Message}");
             hash = "unknown";
         }
         return hash;
@@ -110,6 +113,10 @@ public partial class HAMHMod : BasePlugin
     public override void Load()
     {
         Logger = base.Log;
+        // Wire the BepInEx-free logging indirection (see HAMHLog).
+        HAMHLog.InfoSink  = m => Logger.LogInfo(m);
+        HAMHLog.WarnSink  = m => Logger.LogWarning(m);
+        HAMHLog.ErrorSink = m => Logger.LogError(m);
         PluginData = MetadataHelper.GetMetadata(this);
 
         if (Harmony is null)
@@ -183,14 +190,22 @@ public partial class HAMHMod : BasePlugin
             stopwatch5.Stop();
             Log.LogInfo($"[HAMH] Initialized NetworkManager in {stopwatch5.ElapsedMilliseconds}ms.");
 
-            //var stopwatch3 = Stopwatch.StartNew();
-            //UniverseLibConfig uvlconfig = new UniverseLibConfig
-            //{
-            //    Disable_EventSystem_Override = true
-            //};
-            //Universe.Init(1f, null, (string msg, UnityEngine.LogType _) => { Log.LogInfo(msg);}, uvlconfig);
-            //stopwatch3.Stop();
-            //Log.LogInfo($"[HAMH] Initialized UniverseLib in {stopwatch3.ElapsedMilliseconds}ms.");
+            var stopwatch6 = Stopwatch.StartNew();
+            EntityManager.Instance.Initialize();
+            stopwatch6.Stop();
+            Log.LogInfo($"[HAMH] Initialized EntityManager in {stopwatch6.ElapsedMilliseconds}ms.");
+
+            var stopwatch7 = Stopwatch.StartNew();
+            var uvlconfig = new UniverseLibConfig
+            {
+                Disable_EventSystem_Override = true
+            };
+            // UniverseLib init is async (startup delay + UI bundle load) - anything
+            // that creates UI must wait for the onInited callback or text will have
+            // no font.
+            Universe.Init(1f, OnUniverseInited, (string msg, UnityEngine.LogType _) => { Log.LogInfo(msg); }, uvlconfig);
+            stopwatch7.Stop();
+            Log.LogInfo($"[HAMH] Initialized UniverseLib in {stopwatch7.ElapsedMilliseconds}ms.");
         }
         catch (Exception ex)
         {
@@ -220,10 +235,18 @@ public partial class HAMHMod : BasePlugin
         // Debug init
 #if DEBUG
         Log.LogInfo("[HAMH-DBG] Running DebugHelper (use Release plugin to disable this!)");
-        DebugHelper.Initialize();
+        DebugHelper.Instance.Initialize();
 #endif
 
         Log.LogInfo("[HAMH] Initialization complete.");
+    }
+
+    private static void OnUniverseInited()
+    {
+#if DEBUG
+        Logger.LogInfo("[HAMH-DBG] UniverseLib ready, creating debug UI.");
+        DebugHelper.Instance.InitializeUI();
+#endif
     }
 
     private static void DebugLog(string toLog)
