@@ -1,5 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
-using HAModHelper.GamePlugin.Helpers;
+using HAModHelper.GamePlugin.Core.Helpers;
 using HAModHelper.GamePlugin.Items.Systems;
 
 namespace HAModHelper.GamePlugin.Items.Interfaces;

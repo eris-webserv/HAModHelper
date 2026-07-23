@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Runtime.Loader;
 
-namespace HAModHelper.GamePlugin.Core.Debug;
+namespace HAModHelper.GamePlugin.Core;
 
 /// <summary>
 /// Loads assemblies bundled inside this plugin as embedded resources (currently

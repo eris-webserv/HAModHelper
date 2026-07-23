@@ -1,4 +1,4 @@
-using HAModHelper.GamePlugin.Base.Events;
+using HAModHelper.GamePlugin.Core.Events;
 
 namespace HAModHelper.GamePlugin.Networking.Events;
 

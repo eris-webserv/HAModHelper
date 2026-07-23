@@ -1,4 +1,4 @@
-namespace HAModHelper.GamePlugin.Helpers;
+namespace HAModHelper.GamePlugin.Core.Helpers;
 
 public static class DictHelper
 {

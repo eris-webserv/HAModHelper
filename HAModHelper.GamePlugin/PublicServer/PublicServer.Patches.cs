@@ -24,7 +24,7 @@ namespace HAModHelper.GamePlugin.PublicServer;
 // alone for now rather than risk a double load. If the left tab should also
 // show the online list on a HAMP server, that's a follow-up decision.
 
-internal static class PublicServerLayoutHook
+/*internal static class PublicServerLayoutHook
 {
     private static void TryApply()
     {
@@ -63,4 +63,4 @@ internal static class PublicServerLayoutHook
     {
         static void Postfix() => TryApply();
     }
-}
+}*/

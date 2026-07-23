@@ -1,4 +1,4 @@
-namespace HAModHelper.GamePlugin.Base.Events;
+namespace HAModHelper.GamePlugin.Core.Events;
 
 public sealed class EventBus
 {

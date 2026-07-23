@@ -1,5 +1,5 @@
 using HAModHelper.GamePlugin.Core;
-using HAModHelper.GamePlugin.Helpers;
+using HAModHelper.GamePlugin.Core.Helpers;
 using HAModHelper.GamePlugin.Items.Interfaces;
 
 namespace HAModHelper.GamePlugin.Items.Systems;
@@ -206,6 +206,11 @@ public sealed class ItemManager
 
     public Item? GetItem(string fullId)
     {
+        // Mod items don't need the game's ResourceControl, which doesn't exist
+        // on the menu / during InitMod - only the base-game fallback does.
+        if (_items.TryGetValue(fullId, out var modItem))
+            return modItem;
+
         var rcProxy = GetResourceControl();
 
         if (rcProxy == null)
@@ -217,9 +222,6 @@ public sealed class ItemManager
         var lookupId = fullId.StartsWith("base:", StringComparison.OrdinalIgnoreCase)
             ? fullId.Substring(5)
             : fullId;
-
-        if (_items.TryGetValue(fullId, out var modItem))
-            return modItem;
 
         if (rcProxy.GetItem(lookupId, out var gameFields))
         {

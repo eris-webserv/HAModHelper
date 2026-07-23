@@ -1,4 +1,4 @@
-using HAModHelper.GamePlugin.Base.Events;
+using HAModHelper.GamePlugin.Core.Events;
 using HAModHelper.GamePlugin.Core;
 using HAModHelper.GamePlugin.Entities.Events;
 using HAModHelper.GamePlugin.Entities.Systems;

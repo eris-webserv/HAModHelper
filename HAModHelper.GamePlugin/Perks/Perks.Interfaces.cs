@@ -1,5 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
-using HAModHelper.GamePlugin.Helpers;
+using HAModHelper.GamePlugin.Core.Helpers;
 
 namespace HAModHelper.GamePlugin.Perks.Interfaces;
 

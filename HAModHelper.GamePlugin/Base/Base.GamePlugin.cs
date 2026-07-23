@@ -11,7 +11,6 @@ using HarmonyLib;
 using BepInEx.Logging;
 using System.Reflection;
 using System.Security.Cryptography;
-using HAModHelper.GamePlugin.Debug;
 using static FriendServerInterface;
 using Il2CppSystem.IO;
 using UniverseLib;
@@ -81,16 +80,43 @@ public partial class HAMHMod : BasePlugin
         foreach (var (guid, info) in IL2CPPChainloader.Instance.Plugins)
         {
             if (guid == HAMHMod.Id) continue;
-            mods.Add(
-                new ModData(
-                    $"{guid}@{HashAssembly(info.Location)}",
-                    guid,
-                    HashAssembly(info.Location),
-                    info
-                )
-            ); // I hate formatting so fucking much
+            mods.Add(CreateModData(info));
         }
         return mods;
+    }
+
+    private ModData CreateModData(PluginInfo info)
+    {
+        string hash = HashAssembly(info.Location);
+        return new ModData($"{info.Metadata.GUID}@{hash}", info.Metadata.GUID, hash, info);
+    }
+
+    private static void RunInitMod(ModData mod)
+    {
+        var instance = mod.Plugin.Instance;
+        if (instance == null)
+        {
+            Logger.LogWarning($"[HAMH] {mod.ModName} has no plugin instance, skipping InitMod.");
+            return;
+        }
+
+        var method = AccessTools.Method(instance.GetType(), "InitMod");
+        if (method == null)
+        {
+            Logger.LogWarning($"[HAMH] {mod.ModName} has no InitMod method.");
+            return;
+        }
+
+        try
+        {
+            method.Invoke(instance, null);
+            Logger.LogInfo($"[HAMH] Initialized {mod.ModName}.");
+        }
+        catch (Exception err)
+        {
+            Logger.LogWarning($"[HAMH] {mod.ModName}'s InitMod threw:");
+            Logger.LogWarning((err.InnerException ?? err).ToString());
+        }
     }
 
     private string HashAssembly(string? path)
@@ -130,36 +156,7 @@ public partial class HAMHMod : BasePlugin
         Log.LogWarning($"[HAMH] You are using a Debug build of this plugin! Certain features may be inconsistent with the Release version.");
 #endif
 
-        Log.LogInfo("[HAMH] Preparing mods...");
-
-        LoadedMods = BuildModList();
-
-        var initModCount = 0;
-
-        foreach (var mod in LoadedMods)
-        {
-            var instance = mod.Plugin.Instance;
-            if (instance != null)
-            {
-                var method = AccessTools.Method(instance.GetType(), "InitMod");
-                if (method != null)
-                    try
-                    {
-                        method.Invoke(instance, null);
-                        initModCount++;
-                    }
-                    catch (Exception err)
-                    {
-                        Logger.LogWarning($"[HAMH] Failed to execute ${mod.ModName}'s InitMod! The following exception was thrown:");
-                        Logger.LogWarning(err.Message);
-                    }
-
-                else
-                    Logger.LogWarning($"[HAMH] {mod.ModName} has no InitMod method.");
-            }
-        }
-
-        Log.LogInfo($"[HAMH] {LoadedMods.Count} mods are loaded.");
+        AddComponent<MainThreadDispatcher>();
 
         Log.LogInfo("[HAMH] Initializing subsystems...");
         try
@@ -200,9 +197,6 @@ public partial class HAMHMod : BasePlugin
             {
                 Disable_EventSystem_Override = true
             };
-            // UniverseLib init is async (startup delay + UI bundle load) - anything
-            // that creates UI must wait for the onInited callback or text will have
-            // no font.
             Universe.Init(1f, OnUniverseInited, (string msg, UnityEngine.LogType _) => { Log.LogInfo(msg); }, uvlconfig);
             stopwatch7.Stop();
             Log.LogInfo($"[HAMH] Initialized UniverseLib in {stopwatch7.ElapsedMilliseconds}ms.");
@@ -237,6 +231,20 @@ public partial class HAMHMod : BasePlugin
         Log.LogInfo("[HAMH-DBG] Running DebugHelper (use Release plugin to disable this!)");
         DebugHelper.Instance.Initialize();
 #endif
+
+        Log.LogInfo("[HAMH] Preparing mods...");
+
+        LoadedMods = BuildModList();
+        foreach (var mod in LoadedMods)
+            MainThreadDispatcher.Enqueue(() => RunInitMod(mod));
+
+        IL2CPPChainloader.Instance.PluginLoad += (info, _, _) =>
+        {
+            if (info.Metadata.GUID == Id) return;
+            var mod = CreateModData(info);
+            LoadedMods.Add(mod);
+            MainThreadDispatcher.Enqueue(() => RunInitMod(mod));
+        };
 
         Log.LogInfo("[HAMH] Initialization complete.");
     }

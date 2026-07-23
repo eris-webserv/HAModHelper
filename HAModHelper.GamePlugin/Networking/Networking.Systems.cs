@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using BepInEx.Unity.IL2CPP;
-using HAModHelper.GamePlugin.Base.Events;
+using HAModHelper.GamePlugin.Core.Events;
 using HAModHelper.GamePlugin.Core;
 using HAModHelper.GamePlugin.Networking.Events;
 using UnityEngine.UI;

@@ -1,5 +1,5 @@
 using HAModHelper.GamePlugin.Core;
-using HAModHelper.GamePlugin.Helpers;
+using HAModHelper.GamePlugin.Core.Helpers;
 using HAModHelper.GamePlugin.Perks.Interfaces;
 
 namespace HAModHelper.GamePlugin.Perks.Systems;
@@ -151,6 +151,11 @@ public sealed class PerkManager
     /// <summary>Get a perk by its full ID (e.g., "mod:perkid").</summary>
     public Perk? GetPerk(string fullId)
     {
+        // Mod perks don't need the game's PerkControl, which doesn't exist
+        // on the menu / during InitMod - only the base-game fallback does.
+        if (_perks.TryGetValue(fullId, out var modPerk))
+            return modPerk;
+
         var pcProxy = GetPerkControl();
 
         if (pcProxy == null)
@@ -162,9 +167,6 @@ public sealed class PerkManager
         var lookupId = fullId.StartsWith("base:", StringComparison.OrdinalIgnoreCase)
             ? fullId.Substring(5)
             : fullId;
-
-        if (_perks.TryGetValue(fullId, out var modPerk))
-            return modPerk;
 
         if (pcProxy.GetPerk(lookupId, out var perkData))
         {
