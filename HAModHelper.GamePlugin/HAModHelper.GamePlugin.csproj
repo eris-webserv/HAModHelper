@@ -17,6 +17,9 @@
     <EmbeddedResource Include="Resources/UniverseLib.BIE.IL2CPP.Interop.dll">
       <LogicalName>HAModHelper.GamePlugin.Resources.UniverseLib.BIE.IL2CPP.Interop.dll</LogicalName>
     </EmbeddedResource>
+    <ProjectReference Include="../HAModHelper.Preloader/HAModHelper.Preloader.csproj" ReferenceOutputAssembly="false" />
+    <EmbeddedResource Include="../HAModHelper.Preloader/bin/$(Configuration)/$(TargetFramework)/HAModHelper.Preloader.dll"
+                      LogicalName="HAModHelper.Preloader.dll" />
     <EmbeddedResource Include="Resources/hamh.menu" LogicalName="hamh.menu" />
     <EmbeddedResource Include="Resources/pineapple.png" LogicalName="pineapple.png" />
     <EmbeddedResource Include="Resources/pineapple-color.png" LogicalName="pineapple-color.png" />

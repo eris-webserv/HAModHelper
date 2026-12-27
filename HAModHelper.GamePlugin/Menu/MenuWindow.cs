@@ -314,7 +314,7 @@ internal sealed partial class MenuWindow
         }
     }
 
-    static void Quit()
+    internal static void Quit() // this entire method gives me great pain
     {
         var player = AndroidJNISafe.FindClass("com/unity3d/player/UnityPlayer");
         var field = AndroidJNISafe.GetStaticFieldID(player, "currentActivity", "Landroid/app/Activity;");

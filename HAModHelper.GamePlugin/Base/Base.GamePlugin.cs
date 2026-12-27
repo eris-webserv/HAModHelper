@@ -169,6 +169,8 @@ public partial class HAMHMod : BasePlugin
         Log.LogWarning($"[HAMH] You are using a Debug build of this plugin! Certain features may be inconsistent with the Release version.");
 #endif
 
+        MenuManager.Instance.Preflight = PreloaderInstaller.Install();
+        if (MenuManager.Instance.Preflight) UnityEngine.AudioListener.pause = true;
         AddComponent<MainThreadDispatcher>();
 
         Log.LogInfo("[HAMH] Initializing subsystems...");
@@ -223,7 +225,7 @@ public partial class HAMHMod : BasePlugin
         DebugHelper.Instance.Initialize();
 #endif
 
-        MainThreadDispatcher.Enqueue(PrepareMods);
+        if (!MenuManager.Instance.Preflight) MainThreadDispatcher.Enqueue(PrepareMods);
         Log.LogInfo("[HAMH] Initialization complete.");
     }
 

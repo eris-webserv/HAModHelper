@@ -13,6 +13,7 @@ internal sealed class MenuManager
 {
     internal static MenuManager Instance { get; } = new();
 
+    internal bool Preflight { get; set; }
     MenuWindow? window;
     Texture2D? launcherIcon, menuLogo;
     Bundle? bundle;
@@ -39,6 +40,7 @@ internal sealed class MenuManager
 
     internal void AttachLauncher()
     {
+        if (Preflight) return;
         var bar = GameObject.Find("Canvas - Main Buttons");
         if (bar == null || bar.transform.Find("ModMenu") != null) return;
         var more = bar.transform.Find("more_stuff")?.GetComponent<RectTransform>();
@@ -75,7 +77,8 @@ internal sealed class MenuManager
         blackout.rectTransform.anchorMin = Vector2.zero;
         blackout.rectTransform.anchorMax = Vector2.one;
         blackout.rectTransform.sizeDelta = Vector2.zero;
-        blackout.gameObject.SetActive(false);
+        blackout.color = Color.black;
+        blackout.gameObject.SetActive(Preflight);
     }
 
     void Tick()
@@ -90,6 +93,12 @@ internal sealed class MenuManager
         if (transition != null)
         {
             if (transition.isDone) FinishTransition();
+            return;
+        }
+        if (Preflight && menu == null)
+        {
+            if (SceneManager.GetActiveScene().name == "Menu" && ResourceControl.Instance != null)
+                LoadMenu();
             return;
         }
         if (water != null) water.SetFloat("_MenuTime", Time.unscaledTime);
@@ -140,12 +149,17 @@ internal sealed class MenuManager
 
         try
         {
-            menu = GameObject.Find("HAMH ModMenu");
+            menu = GameObject.Find(Preflight ? "HAMH PreflightInstalls" : "HAMH ModMenu");
             if (menu == null) throw new InvalidOperationException("Missing ModMenu canvas");
             menu.AddComponent<AudioListener>();
             water = menu.transform.Find("Water").GetComponent<Image>().material;
             ConfigManager.Allow_UI_Selection_Outside_UIBase = true;
             UniversalUI.EventSys.enabled = true;
+            if (Preflight)
+            {
+                PreflightInstalls.Show(menu.transform);
+                return;
+            }
             menu.transform.Find("Back").GetComponent<Button>().onClick.AddListener((Action)RequestClose);
             menuLogo ??= LoadLogo("pineapple-color.png");
             window = new MenuWindow(menu.transform, menuLogo, Close);
@@ -154,6 +168,7 @@ internal sealed class MenuManager
         catch (Exception e)
         {
             HAMHMod.Logger.LogWarning($"[ModMenu] Window: {e}");
+            if (Preflight) { MenuWindow.Quit(); return; }
             ReturnToTitle();
         }
     }
@@ -189,6 +204,7 @@ internal sealed class MenuManager
 
     void RequestClose()
     {
+        if (Preflight) { MenuWindow.Quit(); return; }
         if (window == null || !window.ConfirmExit()) Close();
     }
 
@@ -215,7 +231,7 @@ internal sealed class MenuManager
                 HideCanvas(popup.gameObject);
                 HideCanvas(popup.black_background);
             }
-            transition = SceneManager.LoadSceneAsync("ModMenu", new LoadSceneParameters(LoadSceneMode.Single));
+            transition = SceneManager.LoadSceneAsync(Preflight ? "PreflightInstalls" : "ModMenu", new LoadSceneParameters(LoadSceneMode.Single));
             if (transition == null) return;
             var friends = FriendServerConnector.Instance;
             if (friends != null && friends.friend_server_connection != null) friends.Disconnect();
@@ -229,7 +245,16 @@ internal sealed class MenuManager
         catch (Exception e) { HAMHMod.Logger.LogWarning($"[ModMenu] Load: {e}"); }
         finally
         {
-            if (transition == null) RestoreUI();
+            if (transition == null)
+            {
+                RestoreUI();
+                if (Preflight)
+                {
+                    Preflight = false;
+                    AudioListener.pause = false;
+                    AttachLauncher();
+                }
+            }
         }
     }
 
