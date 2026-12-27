@@ -26,7 +26,7 @@ internal sealed partial class MenuWindow
     readonly List<ButtonRef> tabs = new();
     GameObject body = null!;
     GameObject? dialog;
-    int page, tab;
+    int tab;
 
     internal MenuWindow(Transform root, Texture2D logo, Action discard)
     {
@@ -85,7 +85,9 @@ internal sealed partial class MenuWindow
     {
         tab = index;
         selectedConfig = null;
-        page = 0;
+        browsing = null;
+        showBrowser = showQueue = false;
+        listOffset = 0;
         for (int i = 0; i < tabs.Count; i++)
             RuntimeHelper.SetColorBlockAuto(tabs[i].Component, i == tab ? Accent : Ink);
         Draw();
@@ -94,11 +96,16 @@ internal sealed partial class MenuWindow
     void Draw()
     {
         CancelChecks();
-        if (body != null) UnityEngine.Object.Destroy(body);
+        if (body != null)
+        {
+            body.SetActive(false);
+            UnityEngine.Object.Destroy(body);
+        }
         body = Box(navigation, "Page", 230, 106, 728, 464, Color.clear);
         UpdateFooter();
         switch (tab)
         {
+            case 0 when showBrowser: DrawBrowser(); break;
             case 0: DrawMods(); break;
             case 1: DrawModConfig(); break;
             case 2: DrawOnline(); break;
@@ -123,28 +130,57 @@ internal sealed partial class MenuWindow
             tab == 0 && !mods.Available ? "Mod filter missing. Toggles unavailable." : "No pending changes";
     }
 
-    void Pager(int count)
+    RectTransform ScrollList(int height, float offset = 0)
     {
-        if (page > 0) Button(body, "Prev", 506, 2, 98, 45, Ink, () => { page--; Draw(); });
-        if ((page + 1) * 4 < count) Button(body, "Next", 616, 2, 98, 45, Ink, () => { page++; Draw(); });
+        const int visible = 400;
+        var view = Box(body, "Viewport", 0, 64, 714, visible, Color.clear);
+        view.AddComponent<Image>().color = Color.clear;
+        view.AddComponent<RectMask2D>();
+        var content = Box(view, "Content", 0, 0, 714, Math.Max(visible, height), Color.clear)
+            .GetComponent<RectTransform>();
+        if (height <= visible) return content;
+
+        var scroll = view.AddComponent<ScrollRect>();
+        scroll.viewport = view.GetComponent<RectTransform>();
+        scroll.content = content;
+        scroll.horizontal = false;
+        scroll.movementType = ScrollRect.MovementType.Clamped;
+        scroll.scrollSensitivity = 40;
+
+        var track = UIFactory.CreateScrollbar(body, "Scroll", out var bar);
+        Place(track, 718, 64, 10, visible);
+        track.GetComponent<Image>().color = Ink;
+        bar.SetDirection(Scrollbar.Direction.BottomToTop, false);
+        bar.handleRect.GetComponent<Image>().color = Color.white;
+        RuntimeHelper.SetColorBlockAuto(bar, Accent);
+        scroll.verticalScrollbar = bar;
+        content.anchoredPosition = new Vector2(0, Mathf.Clamp(offset, 0, height - visible));
+        return content;
+    }
+
+    static void SetToggle(ButtonRef button, string label, Color color)
+    {
+        button.ButtonText.text = label;
+        RuntimeHelper.SetColorBlockAuto(button.Component, color);
+        button.GameObject.GetComponent<Shadow>().effectColor = color * .47f;
     }
 
     void DrawMods()
     {
         int count = mods.Plugins.Length;
         Label(body, $"Installed mods  /  {count}", 14, 0, 490, 52, 25);
+        Button(body, "Browse", 540, 2, 174, 45, Accent, () => { showBrowser = true; Draw(); });
         if (count == 0)
         {
             Label(body, "No additional plugins installed", 14, 60, 700, 40, 25);
-            Label(body, "Add plugins here, then relaunch FusionCore:", 14, 102, 700, 32, 19, Muted);
-            Label(body, BepInEx.Paths.PluginPath, 14, 136, 700, 40, 19);
+            return;
         }
-        Pager(count);
-        for (int i = 0; i < 4 && 4 * page + i < count; i++)
+        var list = ScrollList(count * 100);
+        for (int i = 0; i < count; i++)
         {
-            var info = mods.Plugins[4 * page + i].Metadata;
+            var info = mods.Plugins[i].Metadata;
             string id = info.GUID;
-            var row = Box(body, id, 0, 65 + i * 100, 728, 90, Ink);
+            var row = Box(list.gameObject, id, 0, 5 + i * 100, 714, 90, Ink);
             var mod = mods.Find(id);
             var left = 16;
             if (mod?.Info?.Icon is { } icon && icon != null)
@@ -162,9 +198,15 @@ internal sealed partial class MenuWindow
             if (mod?.Info is { } meta) Preview(description, meta.Description, 418 - left);
             else description.text = mod == null ? "Disabled" : "Warning: unregistered plugin";
             Button(row, "Info", 430, 18, 98, 54, Accent, () => ShowInfo(info, mod));
-            bool on = mods.Enabled(id);
-            var toggle = Button(row, (on ? "Enabled" : "Disabled") + (mods.Changed(id) ? " *" : ""),
-                542, 18, 168, 54, on ? green : new Color(.24f, .3f, .37f), () => { mods.Toggle(id); Draw(); });
+            string Caption() => (mods.Enabled(id) ? "ENABLED" : "DISABLED") + (mods.Changed(id) ? " *" : "");
+            Color Tint() => mods.Enabled(id) ? green : new Color(.24f, .3f, .37f);
+            ButtonRef toggle = null!;
+            toggle = Button(row, Caption(), 542, 18, 168, 54, Tint(), () =>
+            {
+                mods.Toggle(id);
+                SetToggle(toggle, Caption(), Tint());
+                UpdateFooter();
+            });
             toggle.Component.interactable = mods.Available;
         }
     }
@@ -368,7 +410,13 @@ internal sealed partial class MenuWindow
         text.text = label.ToUpperInvariant();
         text.fontSize = 24;
         text.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(1, -1);
-        button.OnClick += click;
+        int created = Time.frameCount;
+        float ready = Time.unscaledTime + .15f;
+        button.OnClick += () =>
+        {
+            if (Time.frameCount > created && Time.unscaledTime >= ready && button.GameObject.activeInHierarchy)
+                click();
+        };
         Place(button.GameObject, x, y, w, h);
         return button;
     }

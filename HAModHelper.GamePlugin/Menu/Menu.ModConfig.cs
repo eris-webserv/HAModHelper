@@ -42,7 +42,7 @@ internal sealed partial class MenuWindow
     }
 
     ModConfig? selectedConfig;
-    int listPage;
+    float listOffset;
 
     void DrawModConfig()
     {
@@ -53,15 +53,14 @@ internal sealed partial class MenuWindow
             Label(body, "Mod Config", 14, 0, 480, 52, 25);
             if (configs.Length == 0)
                 Label(body, "No installed mods have registered settings.", 14, 60, 700, 40, 20, Muted);
-            Pager(configs.Length);
-            int y = 68;
-            foreach (var entry in configs.Skip(page * 4).Take(4))
+            var list = ScrollList(configs.Length * 71, listOffset);
+            int y = 4;
+            foreach (var entry in configs)
             {
-                var open = Button(body, entry.Mod.ModName, 14, y, 700, 56, Accent, () =>
+                var open = Button(list.gameObject, entry.Mod.ModName, 14, y, 688, 56, Accent, () =>
                 {
-                    listPage = page;
+                    listOffset = list.anchoredPosition.y;
                     selectedConfig = entry;
-                    page = 0;
                     Draw();
                 });
                 open.ButtonText.supportRichText = false;
@@ -78,17 +77,16 @@ internal sealed partial class MenuWindow
         Button(body, "Back", 0, 2, 110, 45, Accent, () =>
         {
             selectedConfig = null;
-            page = listPage;
             Draw();
         });
-        Label(body, config.Mod.ModName, 128, 0, 360, 52, 25);
-        Pager(config.Options.Length);
-        var options = config.Options.Skip(page * 4).Take(4).ToArray();
+        Label(body, config.Mod.ModName, 128, 0, 580, 52, 25).supportRichText = false;
+        var options = config.Options;
+        var content = ScrollList(options.Length * 100);
         for (int i = 0; i < options.Length; i++)
         {
             var option = options[i];
-            var row = Box(body, option.Id, 0, 65 + i * 100, 728, 90, Color.clear);
-            if (i > 0) Box(row, "Divider", 14, -5, 696, 1, new Color(.55f, .8f, 1f, .2f));
+            var row = Box(content.gameObject, option.Id, 0, 5 + i * 100, 714, 90, Color.clear);
+            if (i > 0) Box(row, "Divider", 14, -5, 688, 1, new Color(.55f, .8f, 1f, .2f));
             var value = edits.GetValueOrDefault((config, option), config.Values[option.Id]);
             Label(row, option.Label, 16, option.RestartRequired ? 6 : 23, 300, 44, 21);
             if (option.RestartRequired) Label(row, "Restart required", 16, 46, 300, 32, 17, Muted);
@@ -96,8 +94,13 @@ internal sealed partial class MenuWindow
             {
                 case ToggleOption:
                     bool on = (bool)value;
-                    Button(row, on ? "On" : "Off", 542, 18, 168, 54, on ? green : Accent,
-                        () => { Stage(config, option, !on); Draw(); });
+                    UniverseLib.UI.Models.ButtonRef toggle = null!;
+                    toggle = Button(row, on ? "On" : "Off", 542, 18, 168, 54, on ? green : Accent, () =>
+                    {
+                        on = !on;
+                        Stage(config, option, on);
+                        SetToggle(toggle, on ? "ON" : "OFF", on ? green : Accent);
+                    });
                     break;
                 case TextOption text:
                     var input = Field(row, option.Id, "", 324, 19, 384);

@@ -51,13 +51,14 @@ internal static class GameServerOnReceivePatch
             return true;
         }
 
-        if (opcode != NetworkManager.OpModHello && opcode != NetworkManager.OpModChannel)
+        if (opcode is not (NetworkManager.OpModHello or NetworkManager.OpModChannel or NetworkManager.OpAccessDenied))
             return true;
 
-        incoming.GetByte(); // consume the opcode for real
+        incoming.GetByte();
         try
         {
-            NetworkManager.Instance.HandleCustomPacket(opcode, incoming);
+            if (opcode == NetworkManager.OpAccessDenied) NetworkManager.Instance.Denied(incoming, true);
+            else NetworkManager.Instance.HandleCustomPacket(opcode, incoming);
         }
         catch (Exception e)
         {
@@ -87,14 +88,17 @@ internal static class FriendServerOnReceivePatch
         byte opcode = data[pos];
         __state = opcode;
 
-        if (opcode != NetworkManager.OpModHello && opcode != NetworkManager.OpModChannel)
-            return true;
+        if (opcode is not (NetworkManager.OpModHello or NetworkManager.OpModChannel
+            or NetworkManager.OpAccessDenied or NetworkManager.OpModeration or NetworkManager.OpReview)) return true;
 
         incoming.GetByte();
         try
         {
-            if (opcode == NetworkManager.OpModHello)
-                NetworkManager.Instance.HandleFriendServerWelcome(incoming);
+            var manager = NetworkManager.Instance;
+            if (opcode == NetworkManager.OpModHello) manager.HandleFriendServerWelcome(incoming);
+            if (opcode == NetworkManager.OpAccessDenied) manager.Denied(incoming, false);
+            if (opcode == NetworkManager.OpModeration) manager.ModerationResult(incoming);
+            if (opcode == NetworkManager.OpReview) manager.ReviewResult(incoming);
         }
         catch (Exception e)
         {

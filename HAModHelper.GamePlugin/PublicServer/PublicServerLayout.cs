@@ -1,69 +1,184 @@
+using HAModHelper.GamePlugin.Networking.Events;
 using HAModHelper.GamePlugin.Networking.Systems;
+using UnityEngine;
 using UnityEngine.UI;
+using UniverseLib.UI;
 
 namespace HAModHelper.GamePlugin.PublicServer.Systems;
 
-/// <summary>
-/// Restores <c>CustomTeleporterControl.LayoutAsPublicServer</c>, which the dev
-/// deleted between client 200597 and 200613 (see
-/// docs/protocol/VERSION_DIFF_200597_200613.md in the HAMP repo).
-///
-/// In 200597 the teleporter miniwindow re-skinned itself into a "Player
-/// Portals" browser whenever <c>GameServerConnector.is_public_server</c> was
-/// set. 200613 removed both that field and this layout method, so on a HAMP
-/// server the teleporter window renders in plain single-player layout. We
-/// reproduce the original method's observable effects with named interop
-/// members (the 200597 decomp used raw field offsets that have since shifted —
-/// e.g. inventory_ctr.crafting_Tab moved 0x428 → 0x430) and gate on
-/// <see cref="NetworkManager.IsHAMPServer"/>, the modern analog of
-/// is_public_server.
-///
-/// Faithful reproduction of the five operations from the 200597 decomp:
-///   1. show  WindowControl.miniwindow_header_L_bg
-///   2. hide  WindowControl.miniwindow_header_R_bg
-///   3. set   WindowControl.miniwindow_header_L.text = "Player Portals"
-///   4. show  inventory_ctr.crafting_Tab + LayOutCraftingTab(normal)
-///   5. show  CustomTeleporterControl.tele_search_button
-/// </summary>
 public static class PublicServerLayout
 {
     public const string HeaderText = "Player Portals";
+    static GameObject? setupToggle;
+    static bool markedOnSave;
+    static GameObject? empty;
+    static int requested = -1;
+    static int page;
+    static bool more;
+    static bool moderator;
+    internal static bool Enabled { get; private set; }
+    internal static bool Open => Enabled && WindowControl.Instance != null &&
+        WindowControl.Instance.curr_miniwindow == WindowControl.miniwindow_type_t.teleport &&
+        CustomTeleporterControl.Instance != null && !CustomTeleporterControl.Instance.save_window_open;
+    internal static bool ModTab => Open && WindowControl.Instance.curr_miniwindow_tab_selected == WindowControl.tab.left;
 
-    /// <summary>
-    /// Applies the public-server teleporter layout. No-ops (and never throws)
-    /// when the relevant singletons or UI fields are not present yet, so it is
-    /// safe to call from any teleporter-window entry point.
-    /// </summary>
+    internal static void Reset()
+    {
+        Enabled = moderator = false;
+        Clear();
+    }
+
+    internal static void Clear()
+    {
+        requested = -1;
+        if (empty != null) UnityEngine.Object.Destroy(empty);
+        empty = null;
+        ClearSetup();
+    }
+
+    static void ClearSetup()
+    {
+        if (setupToggle != null) UnityEngine.Object.Destroy(setupToggle);
+        setupToggle = null;
+        markedOnSave = false;
+    }
+
     public static void Apply()
     {
+        if (!Open) return;
         var win = WindowControl.Instance;
+        var tele = CustomTeleporterControl.Instance;
+        win.ShowMiniwindowHeaders();
+        win.miniwindow_header_L.text = "Mod Portals";
+        win.miniwindow_header_R.text = HeaderText;
+        tele.tele_search_button.SetActive(!ModTab && !tele.in_search_screen);
+    }
+
+    internal static void Players()
+    {
+        Clear();
+        CustomTeleporterControl.Instance.in_search_screen = false;
+        Apply();
+    }
+
+    internal static void Request(int number)
+    {
+        if (!ModTab || number is < 0 or > short.MaxValue) return;
+        Clear();
         var inv = inventory_ctr.Instance;
         var tele = CustomTeleporterControl.Instance;
-        if (win == null || inv == null || tele == null)
-            return;
-
-        // 1 + 2 — left header background shown, right hidden. These are the
-        // public-server header chrome; the normal teleporter window leaves
-        // both at their default state.
-        if (win.miniwindow_header_L_bg != null)
-            win.miniwindow_header_L_bg.gameObject.SetActive(true);
-        if (win.miniwindow_header_R_bg != null)
-            win.miniwindow_header_R_bg.gameObject.SetActive(false);
-
-        // 3 — relabel the left header. miniwindow_header_L is a UnityEngine.UI.Text.
-        Text? header = win.miniwindow_header_L;
-        if (header != null)
-            header.text = HeaderText;
-
-        // 4 — activate the crafting tab object and lay the strip out in the
-        // normal style (the teleporter list reuses the crafting tab's layout).
-        if (inv.crafting_Tab != null)
-            inv.crafting_Tab.SetActive(true);
+        tele.in_search_screen = false;
+        Apply();
+        inv.crafting_Tab.SetActive(true);
         inv.LayOutCraftingTab(inventory_ctr.background_strip_layout.normal);
+        inv.crafting_page_left.SetActive(false);
+        inv.crafting_page_right.SetActive(false);
+        tele.teleporter_L = tele.teleporter_mid = tele.teleporter_R = null;
+        for (int i = 0; i < 3; i++) inv.instantiated_crafting_slots[i].gameObject.SetActive(false);
+        requested = number;
+        NetworkManager.Instance.RequestAdminTeleporterPage((short)number);
+    }
 
-        // 5 — enable teleporter search (only meaningful when browsing a
-        // server-hosted Player Portals list).
-        if (tele.tele_search_button != null)
-            tele.tele_search_button.SetActive(true);
+    internal static void Move(int dir)
+    {
+        if (requested < 0 && ((dir == 1 && more) || (dir == -1 && page > 0))) Request(page + dir);
+    }
+
+    internal static void Receive(AdminTelePageEvent result)
+    {
+        if (!ModTab || requested != result.Page) return;
+        requested = -1;
+        var inv = inventory_ctr.Instance;
+        var tele = CustomTeleporterControl.Instance;
+        page = result.Page;
+        more = result.HasMore;
+        inv.craft_PAGE = page;
+        inv.crafting_page_left.SetActive(page > 0);
+        inv.crafting_page_right.SetActive(more);
+        if (result.Entries.Count == 0)
+        {
+            if (page > 0) { Request(page - 1); return; }
+            var label = UIFactory.CreateLabel(inv.crafting_Tab, "NoPortals", "No mod portals.", TextAnchor.MiddleCenter, Color.white, false, 32);
+            label.font = WindowControl.Instance.miniwindow_header_L.font;
+            label.raycastTarget = false;
+            label.rectTransform.anchorMin = label.rectTransform.anchorMax = new Vector2(.5f, .5f);
+            label.rectTransform.anchoredPosition = new Vector2(0, -55);
+            label.rectTransform.sizeDelta = new Vector2(800, 120);
+            empty = label.gameObject;
+        }
+        for (int i = 0; i < result.Entries.Count; i++)
+        {
+            var e = result.Entries[i];
+            var portal = new OnlineTeleporter
+            {
+                title = e.Title, description = e.Description, tele_str = e.TeleStr,
+                to_zone = e.ToZone, to_chunkX = e.ToChunkX, to_chunkZ = e.ToChunkZ,
+                to_innerX = e.ToInnerX, to_innerZ = e.ToInnerZ, built_by = e.BuiltBy
+            };
+            if (i == 0) tele.teleporter_L = portal;
+            else if (i == 1) tele.teleporter_mid = portal;
+            else tele.teleporter_R = portal;
+            inv.instantiated_crafting_slots[i].gameObject.SetActive(true);
+            tele.DrawOnlineTeleporterSlot(i, portal);
+        }
+    }
+
+    internal static void Status(bool allowed, HashSet<string> marked)
+    {
+        Enabled = true;
+        moderator = allowed;
+        if (GameServerConnector.Instance != null) GameServerConnector.Instance.is_moderator = allowed;
+        if (!allowed) ClearSetup();
+        if (!ModTab || requested >= 0) return;
+        var tele = CustomTeleporterControl.Instance;
+        foreach (var portal in new[] { tele.teleporter_L, tele.teleporter_mid, tele.teleporter_R })
+            if (portal != null && !marked.Contains(portal.tele_str))
+            {
+                Request(page);
+                return;
+            }
+    }
+
+    internal static void Setup(bool marked)
+    {
+        ClearSetup();
+        if (!Enabled || !moderator) return;
+        var screen = WindowPrefabsControl.Instance.GetScreen("Teleport-save");
+        if (screen == null) return;
+        var save = screen.transform.Find("SAVE").GetComponent<Image>();
+        var button = UIFactory.CreateButton(screen, "ModPortal", "", save.color);
+        setupToggle = button.GameObject;
+        var face = setupToggle.GetComponent<Image>();
+        face.sprite = save.sprite;
+        face.type = save.type;
+        face.pixelsPerUnitMultiplier = save.pixelsPerUnitMultiplier;
+        var rect = face.rectTransform;
+        rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(.5f, .5f);
+        rect.anchoredPosition = save.rectTransform.anchoredPosition + new Vector2(370, 0);
+        rect.sizeDelta = new Vector2(370, save.rectTransform.sizeDelta.y);
+        button.ButtonText.font = save.GetComponentInChildren<Text>().font;
+        button.ButtonText.fontSize = 37;
+        void Set(bool value)
+        {
+            markedOnSave = value;
+            button.ButtonText.text = value ? "MOD PORTAL: ON" : "MOD PORTAL: OFF";
+            UniverseLib.RuntimeHelper.SetColorBlockAuto(button.Component,
+                value ? save.color : new Color(.24f, .32f, .39f));
+        }
+        Set(marked);
+        button.OnClick += () => Set(!markedOnSave);
+    }
+
+    internal static void Saved(string zone, int chunkX, int chunkZ, int innerX, int innerZ)
+    {
+        if (setupToggle == null || !Enabled || !moderator) return;
+        var key = FormattableString.Invariant($"{zone},{chunkX},{chunkZ},{innerX},{innerZ}");
+        NetworkManager.Instance.SendChannelMessage(NetworkManager.TeleChannel, pkt =>
+        {
+            pkt.PutByte(3);
+            pkt.PutString(key);
+            pkt.PutByte((byte)(markedOnSave ? 1 : 0));
+        });
+        ClearSetup();
     }
 }

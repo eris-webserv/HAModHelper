@@ -9,6 +9,34 @@ internal static class MenuMusic
     static Bundle? bundle;
     static AudioSource? intro, loop;
     static float volume;
+    static readonly HashSet<AudioSource> muted = new();
+
+    internal static void SilenceGame()
+    {
+        var audio = AudioControl.Instance;
+        if (audio == null) return;
+        Mute(audio.source_background_music);
+        Mute(audio.source_custom_music);
+
+        static void Mute(AudioSource? source)
+        {
+            if (source == null || source.mute) return;
+            muted.Add(source);
+            source.mute = true;
+        }
+    }
+
+    internal static void RestoreGame()
+    {
+        foreach (var source in muted)
+        {
+            if (source == null) continue;
+            source.Stop();
+            source.mute = false;
+        }
+        muted.Clear();
+        if (AudioControl.Instance != null) AudioControl.Instance.music = "";
+    }
 
     internal static void Apply(GameObject root)
     {

@@ -3,6 +3,7 @@ using BepInEx.Unity.IL2CPP;
 using HAModHelper.GamePlugin.Core.Events;
 using HAModHelper.GamePlugin.Core;
 using HAModHelper.GamePlugin.Networking.Events;
+using HAModHelper.GamePlugin.PublicServer.Systems;
 using UnityEngine.UI;
 
 namespace HAModHelper.GamePlugin.Networking.Systems;
@@ -14,7 +15,7 @@ namespace HAModHelper.GamePlugin.Networking.Systems;
 /// named-channel messages. Vanilla servers ignore both opcodes, so this layer
 /// goes silent unless a MOD_WELCOME comes back.
 /// </summary>
-public sealed class NetworkManager
+public sealed partial class NetworkManager
 {
     public const byte OpModHello = 0xE0;
     public const byte OpModChannel = 0xE1;
@@ -24,6 +25,7 @@ public sealed class NetworkManager
 
     public const string CoreChannel = "hamp:core";
     public const string TeleChannel = "hamp:tele";
+    public const string StaffChannel = "hamp:staff";
 
     public static NetworkManager Instance { get; } = new();
     private NetworkManager() { }
@@ -64,6 +66,7 @@ public sealed class NetworkManager
     {
         RegisterChannel(CoreChannel, HandleCoreMessage);
         RegisterChannel(TeleChannel, HandleTeleMessage);
+        RegisterChannel(StaffChannel, HandleStaff);
     }
 
     // ── Outbound ──────────────────────────────────────────────────────────
@@ -86,6 +89,8 @@ public sealed class NetworkManager
 
     internal void ResetSession()
     {
+        PublicServerLayout.Reset();
+        ResetStaff();
         IsHAMPServer = false;
         IsRelay = false;
         ChannelSender = null;
@@ -147,9 +152,10 @@ public sealed class NetworkManager
         return true;
     }
 
-    /// <summary>Asks for a page of admin-built teleporters (answer: AdminTelePageEvent).</summary>
+    /// <summary>Request a page of marked portals (answer: AdminTelePageEvent).</summary>
     public bool RequestAdminTeleporterPage(short page)
     {
+        if (page < 0 || IsRelay || !_serverChannels.Contains(TeleChannel)) return false;
         return SendChannelMessage(TeleChannel, pkt =>
         {
             pkt.PutByte(0x01);
@@ -164,8 +170,7 @@ public sealed class NetworkManager
 
     internal void OnFriendServerLogin()
     {
-        IsHampFriendServer = false;
-        FriendServerIdent = "";
+        ResetFriends();
 
         var recv = FriendServerReceiver.Instance;
         var conn = recv == null ? null : recv.connection;
@@ -185,8 +190,16 @@ public sealed class NetworkManager
         var protocol = pkt.GetShort();
         FriendServerIdent = pkt.GetString();
         int channels = pkt.GetShort();
-        for (int i = 0; i < channels; i++) pkt.GetString(); // none defined yet
+        bool moderation = false;
+        for (int i = 0; i < channels; i++)
+        {
+            var channel = pkt.GetString();
+            if (channel == "hamp:moderation") moderation = true;
+            if (channel == "hamp:review") CanReview = true;
+            if (channel == "hamp:accounts") CanManageAccounts = true;
+        }
         IsHampFriendServer = true;
+        if (moderation) SendModeration(0);
 
         HAMHMod.Logger.LogInfo(
             $"[HAMH-NET] Friend server MOD_WELCOME: '{FriendServerIdent}' (protocol {protocol})");
@@ -239,6 +252,10 @@ public sealed class NetworkManager
                 for (int i = 0; i < channels; i++) _serverChannels.Add(pkt.GetString());
                 IsRelay = ServerProtocol >= 2 && pkt.GetByte() == 1;
                 IsHAMPServer = true;
+                if (!IsRelay && ServerProtocol >= 2 && _serverChannels.Contains(TeleChannel))
+                    SendChannelMessage(TeleChannel, p => p.PutByte(2));
+                if (!IsRelay && ServerProtocol >= 2 && _serverChannels.Contains(StaffChannel))
+                    SendChannelMessage(StaffChannel, p => p.PutByte(0));
 
                 HAMHMod.Logger.LogInfo(
                     $"[HAMH-NET] MOD_WELCOME from '{ServerIdent}' (protocol {ServerProtocol}, " +
@@ -320,7 +337,18 @@ public sealed class NetworkManager
 
     private void HandleTeleMessage(Packet pkt)
     {
+        if (!IsHAMPServer || IsRelay || !_serverChannels.Contains(TeleChannel)) return;
         var sub = pkt.GetByte();
+        if (sub == 2)
+        {
+            bool moderator = pkt.GetByte() == 1;
+            int total = pkt.GetShort();
+            if (total is < 0 or > 3) return;
+            var marked = new HashSet<string>();
+            for (int i = 0; i < total; i++) marked.Add(pkt.GetString());
+            PublicServerLayout.Status(moderator, marked);
+            return;
+        }
         if (sub != 0x01)
         {
             HAMHMod.Logger.LogWarning($"[HAMH-NET] Unknown hamp:tele sub-command 0x{sub:X2}");
@@ -330,6 +358,7 @@ public sealed class NetworkManager
         var page = pkt.GetShort();
         var hasMore = pkt.GetByte() != 0;
         int count = pkt.GetByte();
+        if (page < 0 || count > 3) return;
         var entries = new List<AdminTeleporterEntry>(count);
         for (int i = 0; i < count; i++)
         {
@@ -347,6 +376,8 @@ public sealed class NetworkManager
             });
         }
 
-        EventBus.Instance.Fire(new AdminTelePageEvent(page, hasMore, entries));
+        var result = new AdminTelePageEvent(page, hasMore, entries);
+        PublicServerLayout.Receive(result);
+        EventBus.Instance.Fire(result);
     }
 }

@@ -51,6 +51,30 @@ public class UnhandledChannelMessageEvent : BaseEvent
     }
 }
 
+public sealed class AccessDeniedEvent(bool gameServer, DateTimeOffset appliedAt, int secondsRemaining,
+    bool appealable, string reason) : BaseEvent
+{
+    public bool GameServer { get; } = gameServer;
+    public DateTimeOffset AppliedAt { get; } = appliedAt;
+    public int SecondsRemaining { get; } = secondsRemaining;
+    public bool Appealable { get; } = appealable;
+    public string Reason { get; } = reason;
+    public DateTimeOffset? ExpiresAt { get; } = secondsRemaining < 0 ? null : DateTimeOffset.Now.AddSeconds(secondsRemaining);
+
+    public override string ToString()
+    {
+        var server = GameServer ? "Game" : "Friend";
+        var expiry = ExpiresAt is { } end ? $"expire {end.ToLocalTime():g}" : "never expire";
+        var appeal = Appealable ? "can" : "cannot";
+        return $"You're banned from this {server} Server.\n\nReason:\n{Reason}\n\nThis ban will {expiry}. You {appeal} appeal this ban.";
+    }
+}
+
+public sealed class ModerationResultEvent(string message) : BaseEvent
+{
+    public string Message { get; } = message;
+}
+
 /// <summary>One teleporter entry from the hamp:tele admin page response.</summary>
 public class AdminTeleporterEntry
 {
@@ -68,7 +92,7 @@ public class AdminTeleporterEntry
 
 /// <summary>
 /// Fired when the server answers a RequestAdminTeleporterPage call
-/// (hamp:tele sub 0x01). Entries are admin-built teleporters only.
+/// (hamp:tele sub 0x01). Entries are explicitly marked portals.
 /// </summary>
 public class AdminTelePageEvent : BaseEvent
 {

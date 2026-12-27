@@ -4,6 +4,12 @@ using HarmonyLib;
 
 namespace HAModHelper.GamePlugin.Networking;
 
+[HarmonyPatch(typeof(FriendServerConnector), nameof(FriendServerConnector.OnDisconnected))]
+internal static class FriendDisconnectPatch
+{
+    static void Postfix() => NetworkManager.Instance.FriendsDisconnected();
+}
+
 /// <summary>
 /// Makes a HAMP server kick show its real reason instead of "Lost connection
 /// to Host".
@@ -35,7 +41,11 @@ internal static class GameServerOnDisconnectedPatch
         try
         {
             __instance.disconnected_string = reason;
-            HAMHMod.Logger.LogInfo($"[HAMH-NET] Set menu disconnect reason to kick reason: {reason}");
+            if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name != "Game" && PopupControl.Instance != null)
+            {
+                PopupControl.Instance.ShowMessage(reason, PopupControl.context.message);
+                __instance.disconnected_string = "";
+            }
         }
         catch (Exception e)
         {

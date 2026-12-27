@@ -90,6 +90,7 @@ internal sealed class MenuManager
             LoadMenu();
             return;
         }
+        if (!closing && (transition != null || menu != null)) MenuMusic.SilenceGame();
         if (transition != null)
         {
             if (transition.isDone) FinishTransition();
@@ -194,6 +195,7 @@ internal sealed class MenuManager
     void ReturnToTitle()
     {
         UniversalUI.EventSys.enabled = false;
+        MenuMusic.RestoreGame();
         MenuController.on_press_back_to_menu = true;
         closing = true;
         water = null;
@@ -233,6 +235,7 @@ internal sealed class MenuManager
             }
             transition = SceneManager.LoadSceneAsync(Preflight ? "PreflightInstalls" : "ModMenu", new LoadSceneParameters(LoadSceneMode.Single));
             if (transition == null) return;
+            MenuMusic.SilenceGame();
             var friends = FriendServerConnector.Instance;
             if (friends != null && friends.friend_server_connection != null) friends.Disconnect();
             var audio = AudioControl.Instance;

@@ -23,7 +23,7 @@ internal static class MenuInput
 
     static void Postfix(ref bool __result)
     {
-        if (__result && (MenuManager.Instance.Open || PointerCapture.Active)) __result = false;
+        if (__result && (MenuManager.Instance.Open || Moderation.ModeratorMenu.Open || PointerCapture.Active)) __result = false;
     }
 }
 

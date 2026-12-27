@@ -24,6 +24,8 @@ internal sealed partial class MenuWindow
 
     internal void CancelChecks()
     {
+        foreach (var icon in registryIcons) UnityEngine.Object.Destroy(icon);
+        registryIcons.Clear();
         customCheck?.Cancel();
         customCheck?.Dispose();
         customCheck = null;
@@ -109,21 +111,22 @@ internal sealed partial class MenuWindow
         }
     }
 
-    static void AddStar(GameObject row)
+    internal static Image? AddStar(GameObject row)
     {
         if (star == null)
         {
             var ratings = ResourceControl.Instance.LoadWindowSynchronously("Rating Stars");
-            if (ratings == null) return;
+            if (ratings == null) return null;
             star = ratings.GetComponentsInChildren<Image>(true).Select(i => i.sprite)
                 .FirstOrDefault(s => s != null && s.name == "rating_star");
         }
-        if (star == null) return;
+        if (star == null) return null;
         var icon = UIFactory.CreateUIObject("Star", row).AddComponent<Image>();
         icon.sprite = star;
         icon.color = new Color(1, .82f, .18f);
         icon.raycastTarget = false;
         Place(icon.gameObject, 72, 12, 24, 24);
+        return icon;
     }
 
     static void Probe(FriendEndpoint address, Text label, CancellationToken token)

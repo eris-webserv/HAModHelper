@@ -1,66 +1,92 @@
-using HAModHelper.GamePlugin.Core;
-using HAModHelper.GamePlugin.Networking.Systems;
 using HAModHelper.GamePlugin.PublicServer.Systems;
 using HarmonyLib;
 
 namespace HAModHelper.GamePlugin.PublicServer;
 
-// Restores the call sites of the deleted CustomTeleporterControl.LayoutAsPublicServer.
-//
-// In 200597 four teleporter-window methods called LayoutAsPublicServer when
-// GameServerConnector.is_public_server was set:
-//   OnLeftMiniwindowTabPressed, PressAcceptEditTeleporter,
-//   PressBackOnTeleSearch, InteractWithTeleporter
-// (verified via IDA xrefs to 0x84572c). 200613 stripped both the field and the
-// method, so these now fall through to the single-player teleporter layout. We
-// re-apply the public-server re-skin as a postfix, gated on IsHAMPServer.
-//
-// NOTE (for review): we replicate only the *layout* (what LayoutAsPublicServer
-// itself did). We do NOT replicate the surrounding control flow in
-// OnLeftMiniwindowTabPressed — in 200597 the public-server branch also called
-// RequestPageOfTeleportersByPageNumber(0,0) and returned early to skip the
-// hardcoded-teleporter layout. In 200613 the online-teleporter list is already
-// requested by OnRightMiniwindowTabPressed's not-host branch, so we leave that
-// alone for now rather than risk a double load. If the left tab should also
-// show the online list on a HAMP server, that's a follow-up decision.
-
-/*internal static class PublicServerLayoutHook
+[HarmonyPatch(typeof(CustomTeleporterControl))]
+internal static class PortalTabs
 {
-    private static void TryApply()
+    [HarmonyPostfix, HarmonyPatch(nameof(CustomTeleporterControl.ShowTeleporterSetup))]
+    static void Setup(bool mod_tele) => PublicServerLayout.Setup(mod_tele);
+
+    [HarmonyPrefix, HarmonyPatch(nameof(CustomTeleporterControl.OnLeftMiniwindowTabPressed))]
+    static bool Left()
     {
-        if (NetworkManager.Instance.IsHAMPServer != true)
-            return;
-        try
-        {
-            PublicServerLayout.Apply();
-        }
-        catch (Exception e)
-        {
-            HAMHMod.Logger.LogError($"[HAMH-PUBSRV] Public-server teleporter layout failed: {e}");
-        }
+        if (!PublicServerLayout.ModTab) return true;
+        PublicServerLayout.Request(0);
+        return false;
     }
 
-    [HarmonyPatch(typeof(CustomTeleporterControl), nameof(CustomTeleporterControl.OnLeftMiniwindowTabPressed))]
-    private static class OnLeftMiniwindowTabPressedPatch
+    [HarmonyPostfix, HarmonyPatch(nameof(CustomTeleporterControl.OnRightMiniwindowTabPressed))]
+    static void Right()
     {
-        static void Postfix() => TryApply();
+        if (PublicServerLayout.Open) PublicServerLayout.Players();
     }
 
-    [HarmonyPatch(typeof(CustomTeleporterControl), nameof(CustomTeleporterControl.PressAcceptEditTeleporter))]
-    private static class PressAcceptEditTeleporterPatch
+    [HarmonyPostfix, HarmonyPatch(nameof(CustomTeleporterControl.PressBackOnTeleSearch))]
+    static void Back(CustomTeleporterControl __instance)
     {
-        static void Postfix() => TryApply();
+        if (!PublicServerLayout.Open) return;
+        WindowControl.Instance.VisuallySelectRightMiniwindowTab();
+        __instance.OnRightMiniwindowTabPressed();
     }
 
-    [HarmonyPatch(typeof(CustomTeleporterControl), nameof(CustomTeleporterControl.PressBackOnTeleSearch))]
-    private static class PressBackOnTeleSearchPatch
+    [HarmonyPrefix, HarmonyPatch(nameof(CustomTeleporterControl.PressSearchForTeleporter))]
+    static void Search()
     {
-        static void Postfix() => TryApply();
+        if (PublicServerLayout.Open) PublicServerLayout.Clear();
+    }
+}
+
+[HarmonyPatch(typeof(GameServerSender), nameof(GameServerSender.SendFinishedEditingTeleporter))]
+internal static class PortalSave
+{
+    static void Postfix(string zone, int chunkX, int chunkZ, int innerX, int innerZ) =>
+        PublicServerLayout.Saved(zone, chunkX, chunkZ, innerX, innerZ);
+}
+
+[HarmonyPatch(typeof(GameServerSender), nameof(GameServerSender.RequestPageOfTeleportersByTeleStr))]
+internal static class PortalLocation
+{
+    static void Prefix()
+    {
+        if (PublicServerLayout.Open) PublicServerLayout.Players();
+    }
+}
+
+[HarmonyPatch(typeof(inventory_ctr), nameof(inventory_ctr.crafting_inc_page))]
+internal static class PortalPaging
+{
+    static bool Prefix(int dir)
+    {
+        if (!PublicServerLayout.ModTab) return true;
+        PublicServerLayout.Move(dir);
+        return false;
+    }
+}
+
+[HarmonyPatch(typeof(CraftingSlot), nameof(CraftingSlot.OnClick))]
+internal static class PortalClick
+{
+    static void Prefix(out bool __state)
+    {
+        __state = PublicServerLayout.ModTab;
+        // Only the right tab reads OnlineTeleporter destinations in v200613.
+        if (__state) WindowControl.Instance.curr_miniwindow_tab_selected = WindowControl.tab.right;
     }
 
-    [HarmonyPatch(typeof(CustomTeleporterControl), nameof(CustomTeleporterControl.InteractWithTeleporter))]
-    private static class InteractWithTeleporterPatch
+    static void Finalizer(bool __state)
     {
-        static void Postfix() => TryApply();
+        if (__state && PublicServerLayout.Open)
+            WindowControl.Instance.curr_miniwindow_tab_selected = WindowControl.tab.left;
     }
-}*/
+}
+
+[HarmonyPatch(typeof(WindowControl), "OnCloseMiniwindow")]
+internal static class PortalClose
+{
+    static void Prefix(WindowControl.miniwindow_type_t to_close)
+    {
+        if (to_close == WindowControl.miniwindow_type_t.teleport) PublicServerLayout.Clear();
+    }
+}
