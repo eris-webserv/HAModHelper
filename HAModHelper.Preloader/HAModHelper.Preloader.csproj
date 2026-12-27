@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../HAModHelper.GamePlugin/Menu/MenuSettings.cs" Link="MenuSettings.cs" />
+    <PackageReference Include="BepInEx.Preloader.Core" Version="6.0.0-be.735" ExcludeAssets="runtime" />
+    <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.735" ExcludeAssets="runtime" />
+  </ItemGroup>
+</Project>

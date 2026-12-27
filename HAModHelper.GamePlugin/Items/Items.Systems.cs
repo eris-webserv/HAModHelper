@@ -254,10 +254,12 @@ public sealed class ItemManager
         }
 
         rcProxy.SetItem(id, ConvertItem(item));
+        _queuedItems.Remove(id);
     }
 
     public void RemoveFromGameCache(string id)
     {
+        _queuedItems.Remove(id);
         var rcProxy = GetResourceControl();
         if (rcProxy == null)
             return;
@@ -267,28 +269,12 @@ public sealed class ItemManager
 
     public void ProcessQueuedItems()
     {
-        var processedItem = false;
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        foreach (var kvp in _queuedItems)
+        if (_queuedItems.Count == 0 || GetResourceControl() is not { } control) return;
+        foreach (var (id, value) in _queuedItems.ToArray())
         {
-            processedItem = true;
-            try
-            {
-                HAMHLog.Info($"[HAMH] Processing queued item {kvp.Key}");
-            }
-            catch { }
-            ;
-            TryInjectIntoGameCache(kvp.Key, kvp.Value);
+            control.SetItem(id, ConvertItem(value));
+            _queuedItems.Remove(id);
         }
-        _queuedItems.Clear();
-        watch.Stop();
-        if (processedItem)
-            try
-            {
-                HAMHLog.Info($"[HAMH] Processed queued items in {watch.ElapsedMilliseconds}ms.");
-            }
-            catch { }
-        ;
     }
 
     public Dictionary<string, string> ConvertItem(Item item)

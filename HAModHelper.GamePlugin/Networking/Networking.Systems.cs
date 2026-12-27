@@ -20,7 +20,7 @@ public sealed class NetworkManager
     public const byte OpModChannel = 0xE1;
     public const byte OpJoinConfirmed = 0x02;
     public const byte OpFriendLoginSuccess = 0x0B;
-    public const short ProtocolVersion = 1;
+    public const short ProtocolVersion = 2;
 
     public const string CoreChannel = "hamp:core";
     public const string TeleChannel = "hamp:tele";
@@ -30,6 +30,8 @@ public sealed class NetworkManager
 
     /// <summary>True once the current game server has answered with MOD_WELCOME.</summary>
     public bool IsHAMPServer { get; private set; }
+    public bool IsRelay { get; private set; }
+    public string? ChannelSender { get; private set; }
     public short ServerProtocol { get; private set; }
     public string ServerIdent { get; private set; } = "";
     public IReadOnlyList<string> ServerChannels => _serverChannels;
@@ -85,6 +87,8 @@ public sealed class NetworkManager
     internal void ResetSession()
     {
         IsHAMPServer = false;
+        IsRelay = false;
+        ChannelSender = null;
         ServerProtocol = 0;
         ServerIdent = "";
         _serverChannels.Clear();
@@ -100,38 +104,44 @@ public sealed class NetworkManager
             return;
         }
 
+        conn.Send(BuildHello(), Connection.priority.SUPER_HIGH);
+    }
+
+    private static Packet BuildHello()
+    {
         var mods = HAMHMod.LoadedMods;
         var pkt = new Packet();
         pkt.PutByte(OpModHello);
         pkt.PutShort(ProtocolVersion);
         pkt.PutString(HAMHMod.HelperVersion);
-        pkt.PutShort((short)mods!.Count);
-        foreach (var mod in mods) pkt.PutString(mod.ModID);
-        // SUPER_HIGH so MOD_HELLO drains ahead of INITIAL_PLAYER_DATA: a Normal
-        // server can then reject a debug build before it streams any world
-        // data, so the client never leaves the connecting screen. Combined with
-        // sending from the CONNECTION_ACK *prefix* (queued before vanilla
-        // SendInitialPlayerData) — see GameServerOnReceivePatch.
-        conn.Send(pkt, Connection.priority.SUPER_HIGH);
-
-        HAMHMod.Logger.LogInfo($"[HAMH-NET] Sent MOD_HELLO ({mods.Count} mod(s))");
+        pkt.PutShort((short)mods.Count);
+        foreach (var mod in mods)
+        {
+            pkt.PutString(mod.ModID);
+            pkt.PutByte((byte)(mod.Side == ModSide.Both ? 1 : 0));
+        }
+        return pkt;
     }
 
-    /// <summary>
-    /// Sends a MOD_CHANNEL message. <paramref name="write"/> appends the
-    /// channel payload to the packet. Returns false when there is no game
-    /// server connection or the server is not HAMP (unknown channels are
-    /// dropped server-side anyway, but there's no point queueing them).
-    /// </summary>
     public bool SendChannelMessage(string channel, Action<Packet> write)
+        => SendChannelMessage(channel, write, null);
+
+    /// <summary>Relay broadcasts by default. An empty recipient list targets nobody. Full always sends to the server.</summary>
+    public bool SendChannelMessage(string channel, Action<Packet> write, IReadOnlyList<string>? recipients)
     {
-        if (!IsHAMPServer) return false;
-        var conn = GameConnection;
-        if (conn == null) return false;
+        if (!IsHAMPServer || GameConnection is not { } conn) return false;
+        if (IsRelay && (channel.StartsWith("hamp:", StringComparison.OrdinalIgnoreCase)
+            || recipients?.Count is 0 or > 128)) return false;
 
         var pkt = new Packet();
         pkt.PutByte(OpModChannel);
         pkt.PutString(channel);
+        if (IsRelay)
+        {
+            pkt.PutShort((short)(recipients?.Count ?? -1));
+            if (recipients != null)
+                foreach (var name in recipients) pkt.PutString(name.ToLowerInvariant());
+        }
         write(pkt);
         conn.Send(pkt, Connection.priority.DEFAULT);
         return true;
@@ -165,14 +175,7 @@ public sealed class NetworkManager
             return;
         }
 
-        var mods = HAMHMod.LoadedMods;
-        var pkt = new Packet();
-        pkt.PutByte(OpModHello);
-        pkt.PutShort(ProtocolVersion);
-        pkt.PutString(HAMHMod.HelperVersion);
-        pkt.PutShort((short)mods!.Count);
-        foreach (var mod in mods) pkt.PutString(mod.ModID);
-        conn.Send(pkt, Connection.priority.DEFAULT);
+        conn.Send(BuildHello(), Connection.priority.DEFAULT);
 
         HAMHMod.Logger.LogInfo("[HAMH-NET] Sent MOD_HELLO to friend server");
     }
@@ -234,6 +237,7 @@ public sealed class NetworkManager
                 _serverChannels.Clear();
                 int channels = pkt.GetShort();
                 for (int i = 0; i < channels; i++) _serverChannels.Add(pkt.GetString());
+                IsRelay = ServerProtocol >= 2 && pkt.GetByte() == 1;
                 IsHAMPServer = true;
 
                 HAMHMod.Logger.LogInfo(
@@ -247,21 +251,19 @@ public sealed class NetworkManager
             case OpModChannel:
             {
                 var channel = pkt.GetString();
-                if (_channelHandlers.TryGetValue(channel, out var handler))
+                var previous = ChannelSender;
+                try
                 {
-                    try
-                    {
-                        handler(pkt);
-                    }
-                    catch (Exception e)
-                    {
-                        HAMHMod.Logger.LogError($"[HAMH-NET] Handler for '{channel}' threw: {e}");
-                    }
+                    ChannelSender = IsRelay && !channel.StartsWith("hamp:", StringComparison.OrdinalIgnoreCase)
+                        ? pkt.GetString() : null;
+                    if (_channelHandlers.TryGetValue(channel, out var handler)) handler(pkt);
+                    else EventBus.Instance.Fire(new UnhandledChannelMessageEvent(channel, pkt));
                 }
-                else
+                catch (Exception e)
                 {
-                    EventBus.Instance.Fire(new UnhandledChannelMessageEvent(channel, pkt));
+                    HAMHMod.Logger.LogError($"[HAMH-NET] Handler for '{channel}' threw: {e}");
                 }
+                finally { ChannelSender = previous; }
                 break;
             }
         }
@@ -280,8 +282,9 @@ public sealed class NetworkManager
             // shown here. GameServerOnDisconnectedPatch hands the reason to the
             // game's own menu disconnect popup via disconnected_string.
             case 0x01:
+            case 0x02:
             {
-                var reason = pkt.GetString();
+                var reason = sub == 1 ? pkt.GetString() : InvalidMods(pkt);
                 HAMHMod.Logger.LogWarning($"[HAMH-NET] Kicked by server: {reason}");
                 _pendingKickReason = reason;
                 EventBus.Instance.Fire(new ServerKickedEvent(reason));
@@ -290,6 +293,28 @@ public sealed class NetworkManager
             default:
                 HAMHMod.Logger.LogWarning($"[HAMH-NET] Unknown hamp:core sub-command 0x{sub:X2}");
                 break;
+        }
+    }
+
+    private static string InvalidMods(Packet pkt)
+    {
+        var lines = new List<string> { "Incompatible mods" };
+        ReadList("Missing");
+        ReadList("Extra");
+        return string.Join("\n", lines);
+
+        void ReadList(string label)
+        {
+            int count = pkt.GetShort();
+            if (count <= 0) return;
+            lines.Add($"{label} ({count}):");
+            for (int i = 0; i < count; i++)
+            {
+                var id = pkt.GetString().Replace('<', '‹').Replace('>', '›');
+                int at = id.LastIndexOf('@');
+                if (at > 0 && id.Length - at > 9) id = $"{id[..at]} ({id.Substring(at + 1, 8)})";
+                lines.Add($"- {id}");
+            }
         }
     }
 

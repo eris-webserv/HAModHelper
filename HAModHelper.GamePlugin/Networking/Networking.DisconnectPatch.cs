@@ -28,6 +28,7 @@ internal static class GameServerOnDisconnectedPatch
     static void Postfix(GameServerConnector __instance)
     {
         var reason = NetworkManager.Instance.ConsumePendingKickReason();
+        NetworkManager.Instance.ResetSession();
         if (string.IsNullOrEmpty(reason))
             return;
 

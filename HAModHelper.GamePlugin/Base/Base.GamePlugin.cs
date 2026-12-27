@@ -1,13 +1,15 @@
 ﻿using System.Diagnostics;
 using HAModHelper.GamePlugin.Items.Systems;
+using HAModHelper.GamePlugin.Menu.Systems;
 using HAModHelper.GamePlugin.Networking.Systems;
 using HAModHelper.GamePlugin.Perks.Systems;
 using HAModHelper.GamePlugin.Entities.Systems;
 using HAModHelper.GamePlugin.Core.Debug;
-using System.Net;
 using BepInEx.Unity.IL2CPP;
 using BepInEx;
 using HarmonyLib;
+using HAModHelper.GamePlugin.Gui.Systems;
+using HAModHelper.GamePlugin.Dialogue.Systems;
 using BepInEx.Logging;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -18,14 +20,22 @@ using UniverseLib.Config;
 
 namespace HAModHelper.GamePlugin.Core;
 
+public enum ModSide { Client, Both }
+
+public readonly record struct ModInfo(
+    string Name,
+    string Description = "",
+    UnityEngine.Sprite? Icon = null,
+    ModSide Side = ModSide.Client);
+
 public class ModData
 {
     public string ModID { get; }
     public string ModName { get; }
-
     public string ModHash { get; }
-
-    public PluginInfo Plugin { internal set; get; }
+    public PluginInfo Plugin { get; }
+    public ModInfo? Info { get; internal init; }
+    public ModSide Side => Info?.Side ?? ModSide.Client;
 
     public ModData(string modId, string modName, string modHash, PluginInfo plugin)
     {
@@ -59,7 +69,7 @@ public partial class HAMHMod : BasePlugin
 
     internal static string HelperVersion => $"{BuildType}:{Version}@{AssemblyHash}";
 
-    public static List<ModData>? LoadedMods { internal set; get; }
+    public static List<ModData> LoadedMods { get; private set; } = new();
 
     static HAMHMod()
     {
@@ -87,35 +97,38 @@ public partial class HAMHMod : BasePlugin
 
     private ModData CreateModData(PluginInfo info)
     {
-        string hash = HashAssembly(info.Location);
-        return new ModData($"{info.Metadata.GUID}@{hash}", info.Metadata.GUID, hash, info);
+        var hash = HashAssembly(info.Location);
+        var metadata = GetModInfo(info.Instance);
+        return new ModData($"{info.Metadata.GUID}@{hash}", metadata?.Name ?? info.Metadata.Name, hash, info)
+        {
+            Info = metadata
+        };
     }
 
-    private static void RunInitMod(ModData mod)
+    private static ModInfo? GetModInfo(object? plugin)
     {
-        var instance = mod.Plugin.Instance;
-        if (instance == null)
-        {
-            Logger.LogWarning($"[HAMH] {mod.ModName} has no plugin instance, skipping InitMod.");
-            return;
-        }
-
-        var method = AccessTools.Method(instance.GetType(), "InitMod");
-        if (method == null)
-        {
-            Logger.LogWarning($"[HAMH] {mod.ModName} has no InitMod method.");
-            return;
-        }
-
         try
         {
-            method.Invoke(instance, null);
-            Logger.LogInfo($"[HAMH] Initialized {mod.ModName}.");
+            var method = plugin?.GetType().GetMethod("GetModInfo", Type.EmptyTypes);
+            if (method?.ReturnType == typeof(ModInfo) && method.Invoke(plugin, null) is ModInfo info
+                && !string.IsNullOrWhiteSpace(info.Name) && Enum.IsDefined(info.Side))
+                return info;
         }
-        catch (Exception err)
+        catch (Exception) { }
+        return null;
+    }
+
+    private void PrepareMods()
+    {
+        LoadedMods = BuildModList();
+        foreach (var mod in LoadedMods)
         {
-            Logger.LogWarning($"[HAMH] {mod.ModName}'s InitMod threw:");
-            Logger.LogWarning((err.InnerException ?? err).ToString());
+            if (mod.Info == null) continue;
+            MainThreadDispatcher.Enqueue(() =>
+            {
+                var plugin = mod.Plugin.Instance;
+                plugin.GetType().GetMethod("InitMod", Type.EmptyTypes)?.Invoke(plugin, null);
+            });
         }
     }
 
@@ -161,45 +174,23 @@ public partial class HAMHMod : BasePlugin
         Log.LogInfo("[HAMH] Initializing subsystems...");
         try
         {
-            // Subsystem init
-            var stopwatch = Stopwatch.StartNew();
-            ItemManager.Instance.Initialize();
-            stopwatch.Stop();
-            Log.LogInfo($"[HAMH] Initialized ItemManager in {stopwatch.ElapsedMilliseconds}ms.");
-
-            var stopwatch2 = Stopwatch.StartNew();
-            PerkManager.Instance.Initialize();
-            stopwatch2.Stop();
-            Log.LogInfo($"[HAMH] Initialized PerkManager in {stopwatch2.ElapsedMilliseconds}ms.");
-
-            var stopwatch3 = Stopwatch.StartNew();
-            WorldPrefabManager.Instance.Initialize();
-            stopwatch3.Stop();
-            Log.LogInfo($"[HAMH] Initialized WorldPrefabManager in {stopwatch3.ElapsedMilliseconds}ms.");
-
-            var stopwatch4 = Stopwatch.StartNew();
-            CraftingInjectionManager.Instance.Initialize();
-            stopwatch4.Stop();
-            Log.LogInfo($"[HAMH] Initialized CraftingInjectionManager in {stopwatch4.ElapsedMilliseconds}ms.");
-
-            var stopwatch5 = Stopwatch.StartNew();
-            NetworkManager.Instance.Initialize();
-            stopwatch5.Stop();
-            Log.LogInfo($"[HAMH] Initialized NetworkManager in {stopwatch5.ElapsedMilliseconds}ms.");
-
-            var stopwatch6 = Stopwatch.StartNew();
-            EntityManager.Instance.Initialize();
-            stopwatch6.Stop();
-            Log.LogInfo($"[HAMH] Initialized EntityManager in {stopwatch6.ElapsedMilliseconds}ms.");
-
-            var stopwatch7 = Stopwatch.StartNew();
-            var uvlconfig = new UniverseLibConfig
+            void Init(string name, Action initialize)
             {
-                Disable_EventSystem_Override = true
-            };
-            Universe.Init(1f, OnUniverseInited, (string msg, UnityEngine.LogType _) => { Log.LogInfo(msg); }, uvlconfig);
-            stopwatch7.Stop();
-            Log.LogInfo($"[HAMH] Initialized UniverseLib in {stopwatch7.ElapsedMilliseconds}ms.");
+                var timer = Stopwatch.StartNew();
+                initialize();
+                Log.LogInfo($"[HAMH] Initialized {name} in {timer.ElapsedMilliseconds}ms.");
+            }
+
+            Init(nameof(ItemManager), ItemManager.Instance.Initialize);
+            Init(nameof(PerkManager), PerkManager.Instance.Initialize);
+            Init(nameof(WorldPrefabManager), WorldPrefabManager.Instance.Initialize);
+            Init(nameof(CraftingInjectionManager), CraftingInjectionManager.Instance.Initialize);
+            Init(nameof(NetworkManager), NetworkManager.Instance.Initialize);
+            Init(nameof(EntityManager), EntityManager.Instance.Initialize);
+            Init(nameof(WindowManager), WindowManager.Instance.Initialize);
+            Init(nameof(DialogueManager), DialogueManager.Instance.Initialize);
+            Init("UniverseLib", () => Universe.Init(1f, OnUniverseInited,
+                (msg, _) => Log.LogInfo(msg), new UniverseLibConfig { Disable_EventSystem_Override = true }));
         }
         catch (Exception ex)
         {
@@ -232,20 +223,7 @@ public partial class HAMHMod : BasePlugin
         DebugHelper.Instance.Initialize();
 #endif
 
-        Log.LogInfo("[HAMH] Preparing mods...");
-
-        LoadedMods = BuildModList();
-        foreach (var mod in LoadedMods)
-            MainThreadDispatcher.Enqueue(() => RunInitMod(mod));
-
-        IL2CPPChainloader.Instance.PluginLoad += (info, _, _) =>
-        {
-            if (info.Metadata.GUID == Id) return;
-            var mod = CreateModData(info);
-            LoadedMods.Add(mod);
-            MainThreadDispatcher.Enqueue(() => RunInitMod(mod));
-        };
-
+        MainThreadDispatcher.Enqueue(PrepareMods);
         Log.LogInfo("[HAMH] Initialization complete.");
     }
 
@@ -255,6 +233,7 @@ public partial class HAMHMod : BasePlugin
         Logger.LogInfo("[HAMH-DBG] UniverseLib ready, creating debug UI.");
         DebugHelper.Instance.InitializeUI();
 #endif
+        MenuManager.Instance.Initialize();
     }
 
     private static void DebugLog(string toLog)
@@ -374,45 +353,5 @@ public partial class HAMHMod : BasePlugin
         }
     }
 
-    [HarmonyPatch(typeof(Connection), "TryConnect")]
-    public static class ConnectionPatch
-    {
-        [HarmonyPrefix]
-        public static void Prefix(Connection __instance)
-        {
-            try
-            {
-                // string targetHost = "192.168.1.196";
-                string targetHost = "45.8.201.48";
-                int targetPort = 7002;
-
-                // We use GetHostAddresses for both. 
-                // If targetHost is already an IP ("127.0.0.1"), it returns it immediately.
-                // If it's a domain ("...localto.net"), it resolves it first.
-                IPAddress[] addresses = Dns.GetHostAddresses(targetHost);
-
-                if (addresses.Length > 0)
-                {
-                    string resolvedIp = addresses[0].ToString();
-
-                    // Hijack the Connection instance fields
-                    if (__instance.port == 7002 || __instance.port == 7003)
-                    {
-                        if (__instance.ip == "104.45.198.157")
-                        {
-                            __instance.ip = resolvedIp;
-                            __instance.port = targetPort;
-                        }
-
-                    }
-                    DebugLog($"[HAML] Redirected the Friend Server to {targetHost} ({resolvedIp}):{targetPort}");
-                }
-            }
-            catch (Exception e)
-            {
-                Logger.LogError($"[SHJ-ERR] Connection hijack failed: {e.Message}");
-            }
-        }
-    }
 }
 

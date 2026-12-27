@@ -4,6 +4,18 @@ using HarmonyLib;
 
 namespace HAModHelper.GamePlugin.Networking;
 
+[HarmonyPatch(typeof(Connection), "TryConnect")]
+internal static class FriendEndpointPatch
+{
+    static void Prefix(Connection __instance)
+    {
+        if (__instance.parent != Connection.parent_t.FriendServerBackend) return;
+        var (host, port, _) = ServerControl.GetFriendServer();
+        __instance.ip = host;
+        __instance.port = port;
+    }
+}
+
 /// <summary>
 /// Splices the custom packet layer into the game server receive path.
 /// 0xE0/0xE1 are consumed here and never reach the vanilla switch; everything
@@ -25,14 +37,7 @@ internal static class GameServerOnReceivePatch
         byte opcode = data[pos];
         __state = opcode;
 
-        // JOIN_CONFIRMED (0x02) marks the end of the login flow and is the
-        // earliest valid MOD_HELLO moment (recurs on every reconnect). We send
-        // from the *prefix*, before the vanilla handler fires
-        // SendInitialPlayerData — combined with SUPER_HIGH priority in
-        // SendModHello, MOD_HELLO reaches the server ahead of INITIAL_PLAYER_DATA
-        // so a Normal server rejects a debug build before streaming any world
-        // data (the client never leaves the connecting screen). Falls through to
-        // let the vanilla handler process 0x02 normally.
+        // Queue HELLO before vanilla sends initial player data.
         if (opcode == NetworkManager.OpJoinConfirmed)
         {
             try
@@ -109,6 +114,19 @@ internal static class FriendServerOnReceivePatch
         {
             HAMHMod.Logger.LogError($"[HAMH-NET] Friend server MOD_HELLO send failed: {e}");
         }
+    }
+}
+
+/// <summary>
+/// The address lives in Connection's private fields, so we grab it on the way in.
+/// </summary>
+[HarmonyPatch(typeof(GameServerConnector), nameof(GameServerConnector.ConnectToGameServer))]
+internal static class ConnectToGameServerPatch
+{
+    static void Prefix(string ip_address, int port)
+    {
+        ServerControl.GameServerIp = ip_address ?? "";
+        ServerControl.GameServerPort = port;
     }
 }
 

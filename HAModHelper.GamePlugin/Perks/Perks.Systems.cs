@@ -201,11 +201,13 @@ public sealed class PerkManager
         }
 
         pcProxy.SetPerk(id, ConvertPerk(perk));
+        _queuedPerks.Remove(id);
     }
 
     /// <summary>Remove a perk from the game cache.</summary>
     public void RemoveFromGameCache(string id)
     {
+        _queuedPerks.Remove(id);
         var pcProxy = GetPerkControl();
         if (pcProxy == null)
             return;
@@ -216,29 +218,14 @@ public sealed class PerkManager
     /// <summary>Process any perks that were queued waiting for game initialization.</summary>
     public void ProcessQueuedPerks()
     {
-        var processedPerk = false;
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        foreach (var kvp in _queuedPerks)
+        if (_queuedPerks.Count == 0 || GetPerkControl() is not { } control) return;
+        foreach (var (id, value) in _queuedPerks.ToArray())
         {
-            processedPerk = true;
-            try
-            {
-                HAMHLog.Info($"[HAMH] Processing queued perk {kvp.Key}");
-            }
-            catch { }
-            TryInjectIntoGameCache(kvp.Key, kvp.Value);
+            control.SetPerk(id, ConvertPerk(value));
+            _queuedPerks.Remove(id);
         }
-        _queuedPerks.Clear();
-        watch.Stop();
-        if (processedPerk)
-            try
-            {
-                HAMHLog.Info($"[HAMH] Processed queued perks in {watch.ElapsedMilliseconds}ms.");
-            }
-            catch { }
     }
 
-    /// <summary>Convert a Perk object to game field dictionary.</summary>
     public PerkData ConvertPerk(Perk perk)
     {
         return PerkConverter.ToPerkData(perk);

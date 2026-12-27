@@ -2,8 +2,15 @@ using HAModHelper.GamePlugin.Core.Events;
 using HAModHelper.GamePlugin.Core;
 using HAModHelper.GamePlugin.Perks.Events;
 using HarmonyLib;
+using HAModHelper.GamePlugin.Perks.Systems;
 
 namespace HAModHelper.GamePlugin.Perks;
+
+[HarmonyPatch(typeof(PerkControl), nameof(PerkControl.Start_0))]
+internal static class PerkCachePatch
+{
+    static void Postfix() => PerkManager.Instance.ProcessQueuedPerks();
+}
 
 /// <summary>
 /// Fires <see cref="PerkCastEvent"/> when the player uses a perk via its cast

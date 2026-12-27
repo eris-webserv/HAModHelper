@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 
-    <VersionPrefix>0.0.1</VersionPrefix>
+    <VersionPrefix>0.5.0</VersionPrefix>
     <Description>The mod manager and game management library for Hybrid Animals.</Description>
   </PropertyGroup>
   <ItemGroup>
@@ -17,6 +17,9 @@
     <EmbeddedResource Include="Resources/UniverseLib.BIE.IL2CPP.Interop.dll">
       <LogicalName>HAModHelper.GamePlugin.Resources.UniverseLib.BIE.IL2CPP.Interop.dll</LogicalName>
     </EmbeddedResource>
+    <EmbeddedResource Include="Resources/hamh.menu" LogicalName="hamh.menu" />
+    <EmbeddedResource Include="Resources/pineapple.png" LogicalName="pineapple.png" />
+    <EmbeddedResource Include="Resources/pineapple-color.png" LogicalName="pineapple-color.png" />
     <Reference Include="UniverseLib">
       <HintPath>./Resources/UniverseLib.BIE.IL2CPP.Interop.dll</HintPath>
       <SpecificVersion>False</SpecificVersion>
