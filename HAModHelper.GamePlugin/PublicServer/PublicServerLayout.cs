@@ -16,7 +16,21 @@ public static class PublicServerLayout
     static int page;
     static bool more;
     static bool moderator;
-    internal static bool Enabled { get; private set; }
+    static Connection? acknowledged;
+
+    internal static bool Enabled
+    {
+        get
+        {
+            if (acknowledged == null) return false;
+            var game = GameServerConnector.Instance;
+            var net = NetworkManager.Instance;
+            return game != null && game.FullyInGame() && !game.is_host &&
+                game.game_server_connection?.Pointer == acknowledged.Pointer &&
+                net.IsHAMPServer && !net.IsRelay;
+        }
+    }
+
     internal static bool Open => Enabled && WindowControl.Instance != null &&
         WindowControl.Instance.curr_miniwindow == WindowControl.miniwindow_type_t.teleport &&
         CustomTeleporterControl.Instance != null && !CustomTeleporterControl.Instance.save_window_open;
@@ -24,7 +38,10 @@ public static class PublicServerLayout
 
     internal static void Reset()
     {
-        Enabled = moderator = false;
+        acknowledged = null;
+        moderator = false;
+        page = 0;
+        more = false;
         Clear();
     }
 
@@ -61,9 +78,10 @@ public static class PublicServerLayout
         Apply();
     }
 
-    internal static void Request(int number)
+    internal static bool Request(int number)
     {
-        if (!ModTab || number is < 0 or > short.MaxValue) return;
+        if (!ModTab || number is < 0 or > short.MaxValue ||
+            !NetworkManager.Instance.RequestAdminTeleporterPage((short)number)) return false;
         Clear();
         var inv = inventory_ctr.Instance;
         var tele = CustomTeleporterControl.Instance;
@@ -76,7 +94,7 @@ public static class PublicServerLayout
         tele.teleporter_L = tele.teleporter_mid = tele.teleporter_R = null;
         for (int i = 0; i < 3; i++) inv.instantiated_crafting_slots[i].gameObject.SetActive(false);
         requested = number;
-        NetworkManager.Instance.RequestAdminTeleporterPage((short)number);
+        return true;
     }
 
     internal static void Move(int dir)
@@ -125,9 +143,11 @@ public static class PublicServerLayout
 
     internal static void Status(bool allowed, HashSet<string> marked)
     {
-        Enabled = true;
+        var game = GameServerConnector.Instance;
+        if (game == null || game.game_server_connection == null) return;
+        acknowledged = game.game_server_connection;
         moderator = allowed;
-        if (GameServerConnector.Instance != null) GameServerConnector.Instance.is_moderator = allowed;
+        game.is_moderator = allowed;
         if (!allowed) ClearSetup();
         if (!ModTab || requested >= 0) return;
         var tele = CustomTeleporterControl.Instance;

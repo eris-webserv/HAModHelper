@@ -155,7 +155,7 @@ public sealed partial class NetworkManager
     /// <summary>Request a page of marked portals (answer: AdminTelePageEvent).</summary>
     public bool RequestAdminTeleporterPage(short page)
     {
-        if (page < 0 || IsRelay || !_serverChannels.Contains(TeleChannel)) return false;
+        if (page < 0 || !PublicServerLayout.Enabled || !_serverChannels.Contains(TeleChannel)) return false;
         return SendChannelMessage(TeleChannel, pkt =>
         {
             pkt.PutByte(0x01);
@@ -337,7 +337,7 @@ public sealed partial class NetworkManager
 
     private void HandleTeleMessage(Packet pkt)
     {
-        if (!IsHAMPServer || IsRelay || !_serverChannels.Contains(TeleChannel)) return;
+        if (!IsHAMPServer || IsRelay || ServerProtocol < 2 || !_serverChannels.Contains(TeleChannel)) return;
         var sub = pkt.GetByte();
         if (sub == 2)
         {

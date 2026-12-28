@@ -9,20 +9,6 @@ internal static class PortalTabs
     [HarmonyPostfix, HarmonyPatch(nameof(CustomTeleporterControl.ShowTeleporterSetup))]
     static void Setup(bool mod_tele) => PublicServerLayout.Setup(mod_tele);
 
-    [HarmonyPrefix, HarmonyPatch(nameof(CustomTeleporterControl.OnLeftMiniwindowTabPressed))]
-    static bool Left()
-    {
-        if (!PublicServerLayout.ModTab) return true;
-        PublicServerLayout.Request(0);
-        return false;
-    }
-
-    [HarmonyPostfix, HarmonyPatch(nameof(CustomTeleporterControl.OnRightMiniwindowTabPressed))]
-    static void Right()
-    {
-        if (PublicServerLayout.Open) PublicServerLayout.Players();
-    }
-
     [HarmonyPostfix, HarmonyPatch(nameof(CustomTeleporterControl.PressBackOnTeleSearch))]
     static void Back(CustomTeleporterControl __instance)
     {
@@ -45,12 +31,26 @@ internal static class PortalSave
         PublicServerLayout.Saved(zone, chunkX, chunkZ, innerX, innerZ);
 }
 
-[HarmonyPatch(typeof(GameServerSender), nameof(GameServerSender.RequestPageOfTeleportersByTeleStr))]
+// The native tab callbacks can be called without a valid 'this' on ARM64.
+[HarmonyPatch(typeof(inventory_ctr), nameof(inventory_ctr.goto_crafting_tab))]
+internal static class PortalList
+{
+    static bool Prefix() => !PublicServerLayout.Request(0);
+}
+
+[HarmonyPatch(typeof(GameServerSender))]
 internal static class PortalLocation
 {
-    static void Prefix()
+    [HarmonyPrefix, HarmonyPatch(nameof(GameServerSender.RequestPageOfTeleportersByTeleStr))]
+    static void Location()
     {
         if (PublicServerLayout.Open) PublicServerLayout.Players();
+    }
+
+    [HarmonyPrefix, HarmonyPatch(nameof(GameServerSender.RequestPageOfTeleportersByPageNumber))]
+    static void Page(int page, bool in_search_page)
+    {
+        if (page == 0 && !in_search_page && PublicServerLayout.Open) PublicServerLayout.Players();
     }
 }
 

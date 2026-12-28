@@ -7,21 +7,23 @@ notes live in the HAMP repo at `docs/protocol/VERSION_DIFF_200597_200613.md`.
 
 ## Full server portals
 
-The layout activates only after a Full server answers hamp:tele 02.
-Local games, Relay and older servers retain the stock layout.
+The layout activates only for the live Full connection that answered
+hamp:tele 02. Local games, Relay and older servers retain the stock layout.
 
 - Left: Mod Portals, explicitly marked by moderators. HAMH requests
   hamp:tele 01 and displays the result with the native online slots.
-- Right: Player Portals, the normal online list with search. Interacting
-  with a placed portal still opens the right tab at that portal.
+- Right: Player Portals, the normal online list and search, excluding
+  marked portals. A location request opens the right tab.
 - Moderators get a Mod Portal toggle beside Save on Teleporter Setup.
   ShowTeleporterSetup (0xa00208) creates Teleport-save. The postfix on
   SendFinishedEditingTeleporter (0x86069c) sends the flag after C 33
   on the same DEFAULT queue. Closing without saving sends nothing.
 
-Native v200613: CustomTeleporterControl.OnLeftMiniwindowTabPressed
-(0x9fc784) normally loads hardcoded locations. The right tab (0x9fc854)
-requests online pages; GameServerReceiver.OnReceive calls
+Native v200613: OpenTeleportWindow branches to OnLeftMiniwindowTabPressed
+at 0x9fec78 without reloading the controller in X0. The right-tab calls at
+0x9fe848 and 0xa00b34 do the same. Avoid detouring those callbacks. Hook
+the left tab's inventory_ctr.goto_crafting_tab call (0x9fc84c) and the
+right tab's GameServerSender page requests instead. GameServerReceiver.OnReceive calls
 DrawOnlineTeleporterSlot (0xa01808) at 0x850b5c. CraftingSlot.OnClick
 (0x9e4150) only reads online destinations on the right tab. HAMH temporarily
 selects that data path for clicks on the mod tab. inventory_ctr.crafting_inc_page
